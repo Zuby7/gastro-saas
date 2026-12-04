@@ -36,13 +36,13 @@ Hinweis (Stand 2026-12-04): #193 ist abgeschlossen (Untersuchung beendet, Entsch
 
 ## Offene Punkte (alle warten auf externe Aktion oder bewusst spaeter)
 
-| Ticket | Blockiert durch |
-| ------ | --------------- |
-| #164 pg_cron Purge | SQL manuell in gehosteter DB ausfuehren |
-| #195, #200 PayPal/Mollie (PR #201) | Mollie-Account und OAuth-App, Worker-Secrets |
-| #209, #210 Webhook-Rest, Warenkorb-Rate-Limit | Migration auf gehosteter DB, danach Umsetzung |
-| #35, #37, #89 Monitoring, Release-Check, Sentry | Produktionsstart, Dienst-Anmeldung (kostenpflichtig moeglich) |
-| #39, #58, #59 Integrationen, Nacherfassung, Excel-Import | Post-MVP |
-| #67, #83, #120, #121, #123 Folgearbeiten | niedrige Prioritaet |
+| Ticket                                                   | Blockiert durch                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------- |
+| #164 pg_cron Purge                                       | SQL manuell in gehosteter DB ausfuehren                       |
+| #195, #200 PayPal/Mollie (PR #201)                       | Mollie-Account und OAuth-App, Worker-Secrets                  |
+| #209, #210 Webhook-Rest, Warenkorb-Rate-Limit            | Migration auf gehosteter DB, danach Umsetzung                 |
+| #35, #37, #89 Monitoring, Release-Check, Sentry          | Produktionsstart, Dienst-Anmeldung (kostenpflichtig moeglich) |
+| #39, #58, #59 Integrationen, Nacherfassung, Excel-Import | Post-MVP                                                      |
+| #67, #83, #120, #121, #123 Folgearbeiten                 | niedrige Prioritaet                                           |
 
 Zusaetzlich offen, aber ohne Ticket: Datenbank-Haertung (`20261121090000`) muss auf der gehosteten DB angewendet werden.
