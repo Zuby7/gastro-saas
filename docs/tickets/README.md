@@ -31,3 +31,18 @@ Stand 2026-11-22. Jedes Epic = Milestone = Parent-Issue (GitHub Sub-Issues). Fol
 Hinweis: Die Tickets #211 bis #225 wurden am 2026-11-22 nachträglich für bereits gemergte PRs angelegt (jeweils mit PR-Verweis im Ticket). Spiegeldateien 45 bis 53 gehören zu #193, #195, #196, #200, #203, #204, #205, #209, #210.
 
 Hinweis: #164 (Code gemergt in PR #169) bleibt offen, bis das pg_cron-SQL manuell in der gehosteten DB ausgeführt wurde (`status:blocked-on-external`). Project-Board-Status (Workflow Status) ist noch nicht gesetzt, siehe Backlog-Bereinigung.
+
+Hinweis (Stand 2026-12-04): #193 ist abgeschlossen (Untersuchung beendet, Entscheidung: PayPal ueber Mollie, Umsetzung in #195). Die Bug-Hunt-Sammeltickets #227, #229, #232 und #235 sind gemergt und geschlossen (PRs #231, #230, #233, #236); sie haben keine Spiegeldatei, da sie vollstaendig im Git-Verlauf dokumentiert sind.
+
+## Offene Punkte (alle warten auf externe Aktion oder bewusst spaeter)
+
+| Ticket                                                   | Blockiert durch                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------- |
+| #164 pg_cron Purge                                       | SQL manuell in gehosteter DB ausfuehren                       |
+| #195, #200 PayPal/Mollie (PR #201)                       | Mollie-Account und OAuth-App, Worker-Secrets                  |
+| #209, #210 Webhook-Rest, Warenkorb-Rate-Limit            | Migration auf gehosteter DB, danach Umsetzung                 |
+| #35, #37, #89 Monitoring, Release-Check, Sentry          | Produktionsstart, Dienst-Anmeldung (kostenpflichtig moeglich) |
+| #39, #58, #59 Integrationen, Nacherfassung, Excel-Import | Post-MVP                                                      |
+| #67, #83, #120, #121, #123 Folgearbeiten                 | niedrige Prioritaet                                           |
+
+Zusaetzlich offen, aber ohne Ticket: Datenbank-Haertung (`20261121090000`) muss auf der gehosteten DB angewendet werden.
