@@ -237,22 +237,19 @@ export function CheckoutForm({
         </fieldset>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-foreground-secondary">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground-secondary">
         <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
         {paymentMethod === "paypal" ? (
           <span className="whitespace-nowrap">Sichere Zahlung über PayPal (Mollie)</span>
         ) : (
           <>
             <span className="whitespace-nowrap">Sichere Zahlung über Stripe</span>
-            <span aria-hidden="true">·</span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
               <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Kreditkarte
+              <span>Kreditkarte</span>
+              <span>Klarna</span>
+              <span>weitere Zahlarten</span>
             </span>
-            <span aria-hidden="true">·</span>
-            <span>Klarna</span>
-            <span aria-hidden="true">·</span>
-            <span>weitere Zahlarten</span>
           </>
         )}
       </div>

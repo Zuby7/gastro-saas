@@ -144,11 +144,17 @@ export default async function PrivacyPage() {
                         {new Date(request.requested_at).toLocaleString("de-DE")})
                       </div>
                       {request.status === "completed" ? (
-                        <div className="text-foreground-secondary">
-                          Erhalten (Aufbewahrungsfrist): {request.retained_orders_count ?? 0}{" "}
-                          Bestellungen · Anonymisiert: {request.anonymized_orders_count ?? 0}{" "}
-                          Bestellungen · Gelöscht: {request.analytics_events_purged_count ?? 0}{" "}
-                          Analytics-Events
+                        <div className="mt-1 grid gap-1 text-foreground-secondary">
+                          <span>
+                            Erhalten (Aufbewahrungsfrist): {request.retained_orders_count ?? 0}{" "}
+                            Bestellungen
+                          </span>
+                          <span>
+                            Anonymisiert: {request.anonymized_orders_count ?? 0} Bestellungen
+                          </span>
+                          <span>
+                            Gelöscht: {request.analytics_events_purged_count ?? 0} Analytics-Events
+                          </span>
                         </div>
                       ) : null}
                     </li>

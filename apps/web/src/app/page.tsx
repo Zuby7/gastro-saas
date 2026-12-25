@@ -53,7 +53,7 @@ export default function Home() {
             <div className="dining-copy">
               <p className="pilot">
                 <FlaskConical size={16} aria-hidden="true" />
-                Pilotphase · Zahlungen im Testmodus
+                Zahlungen im Testmodus
               </p>
               <h1>
                 Speisekarte, Bestellung und Zahlung <em>in einem System</em>

@@ -104,7 +104,7 @@ export function SalesImportClient() {
             <div role="alert" className="flex flex-col gap-2 text-sm text-danger-600">
               <p>{confirmState.error}</p>
               {confirmState.rowErrors && confirmState.rowErrors.length > 0 ? (
-                <ul className="list-inside list-disc">
+                <ul className="grid gap-1">
                   {confirmState.rowErrors.slice(0, 20).map((rowError) => (
                     <li key={rowError.rowNumber}>
                       Zeile {rowError.rowNumber}: {rowError.message}

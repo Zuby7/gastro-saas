@@ -93,8 +93,8 @@ function useCartFeedback(
         <div
           className={`${messageClassName} rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-foreground shadow-sm`}
         >
-          <span>
-            Im Warenkorb: {state.cart.itemCount} Artikel ·{" "}
+          <span className="flex flex-wrap items-center gap-x-3">
+            Im Warenkorb: {state.cart.itemCount} Artikel
             <Link
               href={`/r/${tenantSlug}/cart`}
               className="inline-block py-2 font-medium text-accent-foreground underline"
