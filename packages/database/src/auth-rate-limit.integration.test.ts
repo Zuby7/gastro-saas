@@ -128,6 +128,27 @@ describe.skipIf(!dbAvailable)(
       expect(second.ip_email_count).toBe(1);
     });
 
+    it("accepts the 'cart' scope for new guest carts and still rejects unknown scopes (issue #210)", async () => {
+      const ip = `10.77.3.${Math.floor(Math.random() * 200) + 1}`;
+      const reserveScope = (scopeName: string) =>
+        pool.query<ReserveRow>(
+          `select attempt_id, ip_count, ip_email_count from reserve_auth_rate_limit_attempt($1, $2, $3, $4)`,
+          [scopeName, ip, "new-cart", 3600],
+        );
+
+      try {
+        await reserveScope("cart");
+        const second = await reserveScope("cart");
+        expect(second.rows[0]?.ip_count).toBe(2);
+
+        await expect(reserveScope("unknown-scope")).rejects.toThrow(
+          /auth_rate_limit_attempts_scope_check/,
+        );
+      } finally {
+        await pool.query(`delete from auth_rate_limit_attempts where ip = $1`, [ip]);
+      }
+    });
+
     it("keys by (ip, email), not email alone -- a fresh IP is never blocked by another IP's failures against the same email", async () => {
       const email = `victim-${randomUUID()}@example.test`;
       createdEmails.push(email);

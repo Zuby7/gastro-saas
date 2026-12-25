@@ -6,12 +6,12 @@ Known tech debt with ticket links and commands to measure it. Update this page i
 
 Large files mix several concerns and are hard to review. Lines (non-test files under `apps/web/src`):
 
-| File                                          | Lines | Concern                                                   | Ticket                                         |
-| --------------------------------------------- | ----- | --------------------------------------------------------- | ---------------------------------------------- |
-| `app/account/menu/dishes/[dishId]/actions.ts` | 839   | Every dish editor server action in one file               | none yet (needs a ticket before splitting)     |
-| `lib/payments/webhook-service.ts`             | 620   | Event routing, order/payment transitions, review flagging | #209 (error handling residue), split not filed |
-| `lib/payments/refund-service.ts`              | 559   | Reservation, Stripe call, finalisation, reconciliation    | none yet                                       |
-| `app/page.tsx`                                | 495   | Whole marketing landing page in one component             | none yet                                       |
+| File                                          | Lines | Concern                                                   | Ticket                                     |
+| --------------------------------------------- | ----- | --------------------------------------------------------- | ------------------------------------------ |
+| `app/account/menu/dishes/[dishId]/actions.ts` | 839   | Every dish editor server action in one file               | none yet (needs a ticket before splitting) |
+| `lib/payments/webhook-service.ts`             | 681   | Event routing, order/payment transitions, review flagging | split not filed                            |
+| `lib/payments/refund-service.ts`              | 559   | Reservation, Stripe call, finalisation, reconciliation    | none yet                                   |
+| `app/page.tsx`                                | 495   | Whole marketing landing page in one component             | none yet                                   |
 
 Measure:
 
@@ -25,7 +25,6 @@ Rule of thumb: above roughly 400 lines, split by concern when you next touch the
 
 - Guest flow bugs from the 2026-11 bug hunt (cart, payment cancel, service): #227 (merged). Retry is reuse-only by design; after a declined card the order is cancelled by the webhook, so the guest reorders.
 - PayPal is not offered: Stripe does not support it with Connect. A PayPal-over-Mollie path exists in the unmerged PR #201.
-- Cart creation has no per-IP limit: #210 (needs a migration for a new `auth_rate_limit_attempts` scope).
 - Mollie payments can stay open after the timeout sweep cancels an order: #200. Mollie as a whole: #195 (PR #201 open).
 
 Measure: `git grep -n "rate-limit" apps/web/src/lib/auth/rate-limit.ts` and the scope list in the `auth_rate_limit_attempts` CHECK constraint (`git grep -n "auth_rate_limit_attempts" supabase/migrations`).
