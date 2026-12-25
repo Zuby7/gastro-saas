@@ -16,6 +16,10 @@ vi.mock("./checkout-form", () => ({
   CheckoutForm: () => <form aria-label="Bestellformular" />,
 }));
 
+vi.mock("../open-order-notice", () => ({
+  OpenOrderNotice: ({ slug }: { slug: string }) => <p>open-order-notice {slug}</p>,
+}));
+
 const cart: CartView = {
   cartId: "cart-1",
   currency: "EUR",
@@ -70,5 +74,16 @@ describe("CheckoutPage order summary", () => {
     expect(screen.getByText(/1× Cola/)).toBeInTheDocument();
     expect(screen.getByText(/^2,00.?€$/u)).toBeInTheDocument();
     expect(screen.getByText(/^24,00.?€$/u)).toBeInTheDocument();
+    // The notice is the only order lookup: a filled cart must not mount it.
+    expect(screen.queryByText(/open-order-notice/)).not.toBeInTheDocument();
+  });
+
+  it("offers the way back to the last order when the cart is empty", async () => {
+    loadCartViewForDisplayMock.mockResolvedValue(null);
+    const { default: CheckoutPage } = await import("./page");
+
+    render(await CheckoutPage({ params: Promise.resolve({ slug: "demo" }) }));
+
+    expect(screen.getByText("open-order-notice demo")).toBeInTheDocument();
   });
 });

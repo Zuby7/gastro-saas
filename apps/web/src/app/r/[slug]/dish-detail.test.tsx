@@ -130,8 +130,9 @@ describe("DishOptionChooser selection state after a successful add", () => {
     expect(screen.getByText("9,00 €")).toBeInTheDocument();
     expect(optionIds()).toBe("[]");
 
-    // A second add submits exactly what is visibly ticked: no extras.
-    fireEvent.click(screen.getByRole("button", { name: "In den Warenkorb" }));
+    // A second add submits exactly what is visibly ticked: no extras. The
+    // selection clears while the button may still read "Wird hinzugefügt...".
+    fireEvent.click(await screen.findByRole("button", { name: "In den Warenkorb" }));
     await waitFor(() => expect(addToCartActionMock).toHaveBeenCalledTimes(2));
     const [, , secondFormData] = addToCartActionMock.mock.calls[1] as [string, unknown, FormData];
     expect(secondFormData.get("optionIds")).toBe("[]");

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => ({ set: vi.fn() }));
+const store = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => store }));
 
-import { writeOrderAccessTokenCookie } from "./cookie";
+import { readOrderAccessTokenCookie, writeOrderAccessTokenCookie } from "./cookie";
 
 describe("order access cookie", () => {
   beforeEach(() => {
@@ -29,6 +29,14 @@ describe("order access cookie", () => {
     vi.stubEnv("NODE_ENV", "production");
     await writeOrderAccessTokenCookie("a", "tok");
     expect(store.set.mock.calls[0]?.[2]).toMatchObject({ secure: true });
+  });
+
+  it("reads the cookie of the given slug only", async () => {
+    store.get.mockImplementation((name: string) =>
+      name === "gastro_order_pizza-roma" ? { value: "tok" } : undefined,
+    );
+    await expect(readOrderAccessTokenCookie("pizza-roma")).resolves.toBe("tok");
+    await expect(readOrderAccessTokenCookie("other")).resolves.toBeNull();
   });
 
   it("strips unsafe characters from the slug in the cookie name", async () => {

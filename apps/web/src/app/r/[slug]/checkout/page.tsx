@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { formatPrice } from "@/lib/public-menu/format";
 import { loadCartViewForDisplay } from "@/lib/cart/display";
 import { getPublicTenantName } from "@/lib/public-menu/fetch";
+import { OpenOrderNotice } from "../open-order-notice";
 import { CheckoutForm } from "./checkout-form";
 
 interface CheckoutPageProps {
@@ -45,12 +46,15 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
 
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-5 py-8">
         {!cart || cart.items.length === 0 ? (
-          <p className="rounded-md border border-neutral-300 bg-surface p-4 text-foreground">
-            Ihr Warenkorb ist leer.{" "}
-            <Link href={`/r/${slug}`} className="font-medium text-accent-foreground underline">
-              Zurück zur Speisekarte
-            </Link>
-          </p>
+          <>
+            <OpenOrderNotice slug={slug} />
+            <p className="rounded-md border border-neutral-300 bg-surface p-4 text-foreground">
+              Ihr Warenkorb ist leer.{" "}
+              <Link href={`/r/${slug}`} className="font-medium text-accent-foreground underline">
+                Zurück zur Speisekarte
+              </Link>
+            </p>
+          </>
         ) : (
           <>
             {/*
