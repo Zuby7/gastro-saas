@@ -4,7 +4,7 @@ const getUserMock = vi.fn();
 const rpcMock = vi.fn();
 const fromMock = vi.fn();
 const adminFromMock = vi.fn();
-const createExpressAccountMock = vi.fn();
+const createConnectedAccountMock = vi.fn();
 const createOnboardingAccountLinkMock = vi.fn();
 const redirectMock = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`);
@@ -31,7 +31,7 @@ vi.mock("@/lib/stripe/client", () => ({
 }));
 
 vi.mock("@/lib/stripe/connect", () => ({
-  createExpressAccount: (...args: unknown[]) => createExpressAccountMock(...args),
+  createConnectedAccount: (...args: unknown[]) => createConnectedAccountMock(...args),
   createOnboardingAccountLink: (...args: unknown[]) => createOnboardingAccountLinkMock(...args),
 }));
 
@@ -57,7 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1", email: "o@example.test" } } });
   rpcMock.mockResolvedValue({ data: null, error: null });
-  createExpressAccountMock.mockResolvedValue({ id: "acct_new" });
+  createConnectedAccountMock.mockResolvedValue({ id: "acct_new" });
   createOnboardingAccountLinkMock.mockResolvedValue({ url: "https://connect.stripe.com/x" });
 });
 
@@ -70,7 +70,7 @@ describe("startStripeOnboardingAction -- remaining branches", () => {
     await expect(startStripeOnboardingAction({}, new FormData())).rejects.toThrow(
       "NEXT_REDIRECT:/login",
     );
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
   });
 
   it("returns an error when the user belongs to no restaurant", async () => {
@@ -81,7 +81,7 @@ describe("startStripeOnboardingAction -- remaining branches", () => {
 
     expect(result.error).toContain("noch keinem Restaurant");
     expect(rpcMock).not.toHaveBeenCalled();
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
   });
 
   it("rethrows unexpected (non-permission) errors from the permission check", async () => {
@@ -90,7 +90,7 @@ describe("startStripeOnboardingAction -- remaining branches", () => {
     const { startStripeOnboardingAction } = await import("./actions");
 
     await expect(startStripeOnboardingAction({}, new FormData())).rejects.toThrow("db down");
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
   });
 
   it("returns a generic error and never calls Stripe when the provisioning upsert fails", async () => {
@@ -104,7 +104,7 @@ describe("startStripeOnboardingAction -- remaining branches", () => {
 
     expect(result.error).toContain("konnte nicht angelegt werden");
     expect(result.error).not.toContain("rls denied");
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
     expect(createOnboardingAccountLinkMock).not.toHaveBeenCalled();
   });
 });

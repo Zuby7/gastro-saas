@@ -27,11 +27,20 @@ interface FakeState {
     total_cents: number;
     currency: string;
   } | null;
-  paymentAccount: { stripe_account_id: string; charges_enabled: boolean } | null;
+  paymentAccount: {
+    charge_model: string;
+    stripe_account_id: string;
+    charges_enabled: boolean;
+  } | null;
   paymentsInsertError: { code: string; message: string } | null;
   tenantName: string | null;
   orderItems: Array<{ dish_name_snapshot: string; quantity: number }>;
-  existingPayments: Array<{ stripe_checkout_session_id: string; created_at: string }>;
+  existingPayments: Array<{
+    charge_model: string;
+    stripe_account_id: string;
+    stripe_checkout_session_id: string;
+    created_at: string;
+  }>;
 }
 
 let state: FakeState;
@@ -117,7 +126,11 @@ beforeEach(() => {
       total_cents: 2599,
       currency: "EUR",
     },
-    paymentAccount: { stripe_account_id: "acct_123", charges_enabled: true },
+    paymentAccount: {
+      charge_model: "destination",
+      stripe_account_id: "acct_123",
+      charges_enabled: true,
+    },
     paymentsInsertError: null,
     tenantName: "Trattoria Roma",
     orderItems: [
@@ -138,7 +151,11 @@ describe("isTenantChargeReady", () => {
     const { isTenantChargeReady } = await import("./service");
     await expect(isTenantChargeReady("tenant-1")).resolves.toBe(true);
 
-    state.paymentAccount = { stripe_account_id: "acct_123", charges_enabled: false };
+    state.paymentAccount = {
+      charge_model: "destination",
+      stripe_account_id: "acct_123",
+      charges_enabled: false,
+    };
     await expect(isTenantChargeReady("tenant-1")).resolves.toBe(false);
 
     state.paymentAccount = null;
@@ -211,7 +228,12 @@ describe("resumeCheckoutSessionForOrder (reuse only)", () => {
 
   beforeEach(() => {
     state.existingPayments = [
-      { stripe_checkout_session_id: "cs_test_latest", created_at: "2026-11-22T10:00:00Z" },
+      {
+        charge_model: "destination",
+        stripe_account_id: "acct_original",
+        stripe_checkout_session_id: "cs_test_latest",
+        created_at: "2026-11-22T10:00:00Z",
+      },
     ];
   });
 
@@ -226,7 +248,21 @@ describe("resumeCheckoutSessionForOrder (reuse only)", () => {
       kind: "open",
       checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_latest",
     });
-    expect(retrieveCheckoutSessionMock).toHaveBeenCalledWith("cs_test_latest");
+    expect(retrieveCheckoutSessionMock).toHaveBeenCalledWith("cs_test_latest", {}, {});
+    expect(createCheckoutSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("resumes a direct checkout on the original account without creating another", async () => {
+    state.existingPayments[0]!.charge_model = "direct";
+    retrieveCheckoutSessionMock.mockResolvedValue({
+      status: "open",
+      url: "https://checkout.stripe.com/test",
+    });
+    const { resumeCheckoutSessionForOrder } = await import("./service");
+    await resumeCheckoutSessionForOrder(input);
+    expect(retrieveCheckoutSessionMock).toHaveBeenCalledWith("cs_test_latest", {}, {
+      stripeAccount: "acct_original",
+    });
     expect(createCheckoutSessionMock).not.toHaveBeenCalled();
   });
 
@@ -273,6 +309,29 @@ describe("resumeCheckoutSessionForOrder (reuse only)", () => {
 });
 
 describe("createCheckoutSessionForOrder", () => {
+  it("creates a direct charge without transfer fields and records its scope", async () => {
+    state.paymentAccount!.charge_model = "direct";
+    const { createCheckoutSessionForOrder } = await import("./service");
+    await createCheckoutSessionForOrder({
+      tenantId: "tenant-1",
+      tenantSlug: "demo",
+      orderId: "order-1",
+      guestAccessToken: "raw-token",
+    });
+    const [params, options] = createCheckoutSessionMock.mock.calls[0]!;
+    expect(params).not.toHaveProperty("payment_intent_data");
+    expect(params.line_items[0].price_data.unit_amount).toBe(2599);
+    expect(options).toEqual({
+      stripeAccount: "acct_123",
+      idempotencyKey: "checkout-session:order-1",
+    });
+    expect(paymentsInsertCalls[0]).toMatchObject({
+      stripe_account_id: "acct_123",
+      charge_model: "direct",
+      amount_cents: 2599,
+    });
+  });
+
   it("creates a destination-charge Checkout Session using the order's own immutable total, never a caller-supplied amount", async () => {
     const { createCheckoutSessionForOrder } = await import("./service");
 
@@ -315,6 +374,7 @@ describe("createCheckoutSessionForOrder", () => {
       stripe_checkout_session_id: "cs_test_abc",
       stripe_payment_intent_id: "pi_test_abc",
       stripe_account_id: "acct_123",
+      charge_model: "destination",
       amount_cents: 2599,
       currency: "EUR",
     });
@@ -377,7 +437,11 @@ describe("createCheckoutSessionForOrder", () => {
   });
 
   it("refuses to create a payment session when the tenant's Connect account is not charge-ready", async () => {
-    state.paymentAccount = { stripe_account_id: "acct_123", charges_enabled: false };
+    state.paymentAccount = {
+      charge_model: "destination",
+      stripe_account_id: "acct_123",
+      charges_enabled: false,
+    };
 
     const { createCheckoutSessionForOrder } = await import("./service");
 

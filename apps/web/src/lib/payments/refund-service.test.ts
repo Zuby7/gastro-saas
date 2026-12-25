@@ -22,6 +22,8 @@ vi.mock("@/lib/audit/record-menu-admin-audit-event", () => ({
 }));
 
 interface FakePayment {
+  stripe_account_id: string;
+  charge_model: string;
   id: string;
   tenant_id: string;
   order_id: string;
@@ -115,6 +117,8 @@ beforeEach(() => {
   state = {
     payment: {
       id: "payment-1",
+      charge_model: "destination",
+      stripe_account_id: "acct_original",
       tenant_id: "tenant-1",
       order_id: "order-1",
       stripe_payment_intent_id: "pi_test_abc",
@@ -154,6 +158,24 @@ describe("isDefinitiveStripeFailure", () => {
 });
 
 describe("issueRefundForOrder", () => {
+  it("refunds direct charges on the original account, without reversing a transfer", async () => {
+    state.payment!.charge_model = "direct";
+    const { issueRefundForOrder } = await import("./refund-service");
+    await issueRefundForOrder(fakeSupabase() as never, {
+      tenantId: "tenant-1",
+      orderId: "order-1",
+      actorUserId: "user-1",
+      amountCents: 450,
+      reason: "Test",
+      requestToken: "11111111-1111-4111-8111-111111111111",
+    });
+    const [params, options] = stripeRefundsCreateMock.mock.calls[0]!;
+    expect(params).not.toHaveProperty("reverse_transfer");
+    expect(options).toEqual({ stripeAccount: "acct_original", idempotencyKey: "refund:refund-1" });
+    expect(params).toMatchObject({ payment_intent: "pi_test_abc", amount: 450 });
+    expect(recordMenuAdminAuditEventMock).toHaveBeenCalled();
+  });
+
   it("issues a full refund with reverse_transfer set (destination-charge clawback) and writes an audit entry", async () => {
     const { issueRefundForOrder } = await import("./refund-service");
 
@@ -186,6 +208,7 @@ describe("issueRefundForOrder", () => {
     expect(params.payment_intent).toBe("pi_test_abc");
     expect(params.amount).toBe(2000);
     expect(params.reverse_transfer).toBe(true);
+    expect(options).not.toHaveProperty("stripeAccount");
     expect(options.idempotencyKey).toContain("refund-");
 
     expect(updateCalls[0]).toMatchObject({

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ChargeModel } from "@/lib/stripe/charge-model";
 import type Stripe from "stripe";
 import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
 import { sendOrderConfirmationEmail } from "@/lib/notifications/order-confirmation-email";
@@ -40,6 +41,7 @@ interface PaymentRecord {
   stripeCheckoutSessionId: string;
   stripePaymentIntentId: string | null;
   stripeAccountId: string;
+  chargeModel: ChargeModel;
   amountCents: number;
   currency: string;
   status: string;
@@ -95,6 +97,7 @@ function mapPaymentRow(data: {
   stripe_checkout_session_id: string;
   stripe_payment_intent_id: string | null;
   stripe_account_id: string;
+  charge_model: ChargeModel;
   amount_cents: number;
   currency: string;
   status: string;
@@ -106,6 +109,7 @@ function mapPaymentRow(data: {
     stripeCheckoutSessionId: data.stripe_checkout_session_id,
     stripePaymentIntentId: data.stripe_payment_intent_id,
     stripeAccountId: data.stripe_account_id,
+    chargeModel: data.charge_model,
     amountCents: data.amount_cents,
     currency: data.currency,
     status: data.status,
@@ -119,7 +123,7 @@ async function fetchPaymentByCheckoutSessionId(
   const { data, error } = await admin
     .from("payments")
     .select(
-      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status",
+      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, charge_model, amount_cents, currency, status",
     )
     .eq("stripe_checkout_session_id", stripeCheckoutSessionId)
     .maybeSingle();
@@ -141,7 +145,7 @@ async function fetchPaymentByPaymentIntentId(
   const { data, error } = await admin
     .from("payments")
     .select(
-      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status",
+      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, charge_model, amount_cents, currency, status",
     )
     .eq("stripe_payment_intent_id", stripePaymentIntentId)
     .maybeSingle();
@@ -208,7 +212,9 @@ function tenantIdentityIsConsistent(params: {
     return false;
   }
 
-  if (eventAccount != null && eventAccount !== payment.stripeAccountId) {
+  if (payment.chargeModel === "direct") {
+    if (!tenantStripeAccountId || eventAccount !== payment.stripeAccountId) return false;
+  } else if (payment.chargeModel !== "destination" || eventAccount != null) {
     return false;
   }
 
@@ -397,6 +403,7 @@ async function handleCheckoutSessionCompleted(
     typeof session.metadata?.order_id === "string" ? session.metadata.order_id : null;
 
   if (
+    (payment.chargeModel === "direct" && (!metadataTenantId || !metadataOrderId)) ||
     !tenantIdentityIsConsistent({
       payment,
       tenantStripeAccountId,
@@ -460,7 +467,12 @@ async function handleCheckoutSessionCompleted(
   const eventAmountCents = session.amount_total;
   const eventCurrency = session.currency?.toUpperCase() ?? null;
 
-  if (eventAmountCents !== order.totalCents || eventCurrency !== order.currency) {
+  if (
+    eventAmountCents !== order.totalCents ||
+    eventCurrency !== order.currency ||
+    eventAmountCents !== payment.amountCents ||
+    eventCurrency !== payment.currency
+  ) {
     await flagPaymentForReview(admin, payment, "payment_amount_mismatch_flagged", {
       stripeEventId: event.id,
       stripeCheckoutSessionId: session.id,
@@ -512,6 +524,7 @@ async function handleCheckoutSessionExpired(
     typeof session.metadata?.order_id === "string" ? session.metadata.order_id : null;
 
   if (
+    (payment.chargeModel === "direct" && (!metadataTenantId || !metadataOrderId)) ||
     !tenantIdentityIsConsistent({
       payment,
       tenantStripeAccountId,

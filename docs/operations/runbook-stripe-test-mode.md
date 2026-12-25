@@ -1,6 +1,6 @@
 # Runbook: Stripe test mode, end to end
 
-Scope: set up and verify Stripe Connect payments in **test mode** locally and on the deployed Worker. Account model: [ADR-0002](../architecture/adr/0002-stripe-connect-account-model.md) (Express accounts, destination charges with `on_behalf_of`, no application fee). Rules: `.claude/rules/payments.md`. History of the first real setup: [deployment-strategy.md](deployment-strategy.md) ("Stripe test-mode go-live"). Problems: [troubleshooting.md](troubleshooting.md).
+Scope: set up and verify Stripe Connect payments in **test mode** locally and on the deployed Worker. Models: [direct charges](../architecture/adr/0005-stripe-direct-charges.md) for new restaurants, [destination charges](../architecture/adr/0002-stripe-connect-account-model.md) for existing ones. Rules: `.claude/rules/payments.md`. History of the first real setup: [deployment-strategy.md](deployment-strategy.md) ("Stripe test-mode go-live"). Problems: [troubleshooting.md](troubleshooting.md).
 
 ## Forbidden
 
@@ -18,16 +18,16 @@ Scope: set up and verify Stripe Connect payments in **test mode** locally and on
 
 ## 2. Accounts v1 support toggle
 
-New Stripe platforms have `POST /v1/accounts` disabled by default ("Stripe no longer recommends Accounts v1"). Onboarding uses `type: "express"` via the v1 API, so enable it once per platform in test mode: Dashboard -> Settings -> Account features -> **"Support für Accounts v1"** (English UI: support for Accounts v1). Without it, tenant onboarding fails with an error from `accounts.create`. Follow-up before any production activation: evaluate migrating to the Accounts v2 API.
+New Stripe platforms have `POST /v1/accounts` disabled by default ("Stripe no longer recommends Accounts v1"). Onboarding uses controller properties via the v1 API, so enable it once per platform in test mode: Dashboard -> Settings -> Account features -> **"Support für Accounts v1"** (English UI: support for Accounts v1). Without it, tenant onboarding fails with an error from `accounts.create`. Follow-up before any production activation: evaluate migrating to the Accounts v2 API.
 
 ## 3. Webhooks (two endpoints, two secrets)
 
 Two distinct endpoints, each with its own signing secret. They are not interchangeable.
 
-| Endpoint path                  | Env var                         | Events                                                                                    | Notes                                                                |
-| ------------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `/api/webhooks/stripe`         | `STRIPE_WEBHOOK_SECRET`         | `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed` | Platform-account events (destination charges)                        |
-| `/api/webhooks/stripe-connect` | `STRIPE_CONNECT_WEBHOOK_SECRET` | `account.updated`                                                                         | Create it as a **Connect** endpoint ("events on connected accounts") |
+| Endpoint path                  | Env var                         | Events                                                                                                       | Notes                                                                |
+| ------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `/api/webhooks/stripe`         | `STRIPE_WEBHOOK_SECRET`         | `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed`                    | Platform-account events (destination charges)                        |
+| `/api/webhooks/stripe-connect` | `STRIPE_CONNECT_WEBHOOK_SECRET` | `account.updated`, `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed` | Create it as a **Connect** endpoint ("events on connected accounts") |
 
 Deployed: Dashboard -> Developers -> Webhooks -> add endpoint `https://<NEXT_PUBLIC_APP_URL host>/api/webhooks/stripe` (and the `stripe-connect` one), copy each `whsec_...`, then `wrangler secret put STRIPE_WEBHOOK_SECRET` and `wrangler secret put STRIPE_CONNECT_WEBHOOK_SECRET`. If the public URL changes (custom domain), update both endpoints in the same change.
 
@@ -35,7 +35,7 @@ Local with Stripe CLI (each command prints its own `whsec_...` to put in `apps/w
 
 ```bash
 stripe listen --events checkout.session.completed,checkout.session.expired,payment_intent.payment_failed --forward-to localhost:3000/api/webhooks/stripe
-stripe listen --events account.updated --forward-to localhost:3000/api/webhooks/stripe-connect
+stripe listen --events account.updated,checkout.session.completed,checkout.session.expired,payment_intent.payment_failed --forward-connect-to localhost:3000/api/webhooks/stripe-connect
 ```
 
 Both routes verify the signature against the raw body and deduplicate by event id (`payment_webhook_events`, `claim_payment_webhook_event()`); duplicates return 200 with `duplicate: true`. A transient database error during processing makes the route answer 5xx and leaves the event claimable again, so Stripe retries it (since #204); only a genuinely missing order/payment row is treated as "not found" and acknowledged.
@@ -46,13 +46,13 @@ Both routes verify the signature against the raw body and deduplicate by event i
 
 ## 5. Connect onboarding of a tenant
 
-1. Sign in as Owner (or any role with `payments.connect`), open `/account/payments`, start onboarding. The server creates an Express account (`country: DE`, `card_payments` and `transfers` capabilities, `metadata.tenant_id`) and a Stripe-hosted Account Link, then redirects.
+1. Sign in as Owner (or any role with `payments.connect`), open `/account/payments`, start onboarding. The server creates a full-dashboard connected account (`country: DE`, `card_payments` and `transfers` capabilities, `metadata.tenant_id`) and a Stripe-hosted Account Link, then redirects.
 2. Complete the hosted form. In test mode use Stripe's "use test data" path.
 3. Stripe sends `account.updated` to the Connect endpoint; `apply_connect_account_snapshot()` updates `payment_accounts` (`pending` / `restricted` / `enabled`, `charges_enabled`, `payouts_enabled`). The return page (`/account/payments/return`) also re-fetches the account from Stripe server-side and updates the row, because Stripe does not guarantee verification is finished at redirect time; it never trusts query parameters. Checkout is refused (`isTenantChargeReady`) until `charges_enabled` is true.
 
-**Idempotency-key caveat.** Account creation sends `Idempotency-Key: stripe-express-account:<tenantId>`. Stripe caches the response for 24 hours, **including an error response**. If creation failed (e.g. Accounts v1 not yet enabled) and you fix the cause, retries within 24 hours replay the cached error. Workaround used so far: create the Express account in the Dashboard/API with a different key and write its id into `payment_accounts.stripe_account_id` via the SQL editor, or wait 24 hours. Open follow-up: do not reuse a key whose cached outcome was an error.
+**Idempotency-key caveat.** Account creation sends `Idempotency-Key: stripe-direct-account:<tenantId>` (legacy provisioning: `stripe-express-account:<tenantId>`). Stripe caches the response for 24 hours, **including an error response**. If creation failed (e.g. Accounts v1 not yet enabled) and you fix the cause, retries within 24 hours replay the cached error. Wait for expiry and verify the account before retrying. Open follow-up: do not reuse a key whose cached outcome was an error.
 
-**Express versus custom test account for the demo tenant.** Express accounts cannot be pre-filled via the API, so completing hosted onboarding is manual. The hosted demo tenant (`trattoria-da-mario`) instead points at a fully enabled Stripe **custom** test account created for testing. Real tenants always use Express onboarding. Hosted `payment_accounts` rows must not contain fake ids (see Forbidden).
+**Express versus custom test account for the demo tenant.** Express accounts cannot be pre-filled via the API, so completing hosted onboarding is manual. The hosted demo tenant (`trattoria-da-mario`) instead points at a fully enabled Stripe **custom** test account created for testing. Do not switch existing accounts in place. Apply the migration and enable Connect payment events before new onboarding. Check direct sessions and refunds in the restaurant dashboard, legacy sessions and refunds on the platform. Both endpoints reject live events. Hosted `payment_accounts` rows must not contain fake ids (see Forbidden).
 
 ## 6. Test cards
 

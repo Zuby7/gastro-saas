@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { createStripeClient } from "@/lib/stripe/client";
+import { stripeScope, type StripeChargeScope } from "@/lib/stripe/charge-model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
 import {
@@ -29,22 +30,22 @@ export async function isTenantChargeReady(tenantId: string): Promise<boolean> {
     .eq("tenant_id", tenantId)
     .maybeSingle<{ stripe_account_id: string; charges_enabled: boolean }>();
 
-  return Boolean(data?.charges_enabled);
+  return Boolean(data?.charges_enabled && data.stripe_account_id);
 }
 
-async function fetchChargeReadyAccount(tenantId: string): Promise<{ stripeAccountId: string }> {
+async function fetchChargeReadyAccount(tenantId: string): Promise<StripeChargeScope> {
   const admin = createSupabaseAdminClient();
   const { data } = await admin
     .from("payment_accounts")
-    .select("stripe_account_id, charges_enabled")
+    .select("stripe_account_id, charges_enabled, charge_model")
     .eq("tenant_id", tenantId)
-    .maybeSingle<{ stripe_account_id: string; charges_enabled: boolean }>();
+    .maybeSingle<StripeChargeScope & { charges_enabled: boolean }>();
 
-  if (!data || !data.charges_enabled) {
+  if (!data?.charges_enabled || !data.stripe_account_id) {
     throw new PaymentAccountNotReadyError();
   }
 
-  return { stripeAccountId: data.stripe_account_id };
+  return data;
 }
 
 /**
@@ -145,9 +146,8 @@ async function fetchOrderLineItemLabel(
  * an order that was just created in `awaiting_payment` status, and persists
  * a `payments` row.
  *
- * - Destination charge, ADR-0002: `payment_intent_data.on_behalf_of` +
- *   `transfer_data.destination` both point at the tenant's connected
- *   account; no `application_fee_amount` in the MVP.
+ * - Direct charge on the restaurant account (#238) or legacy platform
+ *   destination charge. Never combine both routing mechanisms.
  * - No custom card form: `mode: 'payment'` with Stripe's own hosted
  *   Checkout page -- this module never collects or sees raw card data.
  * - Idempotent retry: the `Idempotency-Key` sent to Stripe is derived
@@ -172,7 +172,8 @@ export async function createCheckoutSessionForOrder(
     throw new Error("This order is not awaiting payment.");
   }
 
-  const { stripeAccountId } = await fetchChargeReadyAccount(input.tenantId);
+  const account = await fetchChargeReadyAccount(input.tenantId);
+  const scope = stripeScope(account);
 
   const label = await fetchOrderLineItemLabel(input.tenantId, input.orderId);
 
@@ -195,12 +196,12 @@ export async function createCheckoutSessionForOrder(
         },
       },
     ],
-    payment_intent_data: {
-      on_behalf_of: stripeAccountId,
-      transfer_data: {
-        destination: stripeAccountId,
+    ...(account.charge_model === "destination" && {
+      payment_intent_data: {
+        on_behalf_of: account.stripe_account_id,
+        transfer_data: { destination: account.stripe_account_id },
       },
-    },
+    }),
     // Reaching success_url is never proof of payment
     // (.claude/rules/payments.md) -- both success and cancel return the
     // guest to the same order-status page, which only ever reflects the
@@ -234,6 +235,7 @@ export async function createCheckoutSessionForOrder(
   };
 
   const session = await stripe.checkout.sessions.create(sessionParams, {
+    ...scope,
     idempotencyKey: `checkout-session:${input.orderId}`,
   });
 
@@ -248,7 +250,8 @@ export async function createCheckoutSessionForOrder(
     stripe_checkout_session_id: session.id,
     stripe_payment_intent_id:
       typeof session.payment_intent === "string" ? session.payment_intent : null,
-    stripe_account_id: stripeAccountId,
+    stripe_account_id: account.stripe_account_id,
+    charge_model: account.charge_model,
     amount_cents: order.totalCents,
     currency: order.currency,
   });
@@ -296,14 +299,17 @@ export async function resumeCheckoutSessionForOrder(
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: payments } = await admin
+  const { data: payments, error } = await admin
     .from("payments")
-    .select("stripe_checkout_session_id, created_at")
+    .select("stripe_checkout_session_id, stripe_account_id, charge_model, created_at")
     .eq("order_id", input.orderId)
     .eq("tenant_id", input.tenantId)
     .order("created_at", { ascending: false })
-    .returns<Array<{ stripe_checkout_session_id: string; created_at: string }>>();
+    .returns<
+      Array<StripeChargeScope & { stripe_checkout_session_id: string; created_at: string }>
+    >();
 
+  if (error) throw new Error("Cannot look up the checkout session.");
   const latest = payments?.[0];
   if (!latest) {
     return { kind: "expired" };
@@ -311,6 +317,8 @@ export async function resumeCheckoutSessionForOrder(
 
   const session = await createStripeClient().checkout.sessions.retrieve(
     latest.stripe_checkout_session_id,
+    {},
+    stripeScope(latest),
   );
 
   if (session.status === "open" && session.url) {

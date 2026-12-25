@@ -6,7 +6,7 @@ const fromMock = vi.fn();
 const redirectMock = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`);
 });
-const createExpressAccountMock = vi.fn();
+const createConnectedAccountMock = vi.fn();
 const createOnboardingAccountLinkMock = vi.fn();
 const adminFromMock = vi.fn();
 
@@ -35,7 +35,7 @@ vi.mock("@/lib/stripe/client", () => ({
 }));
 
 vi.mock("@/lib/stripe/connect", () => ({
-  createExpressAccount: (...args: unknown[]) => createExpressAccountMock(...args),
+  createConnectedAccount: (...args: unknown[]) => createConnectedAccountMock(...args),
   createOnboardingAccountLink: (...args: unknown[]) => createOnboardingAccountLinkMock(...args),
 }));
 
@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1", email: "owner@example.test" } } });
   rpcMock.mockResolvedValue({ data: null, error: null });
-  createExpressAccountMock.mockResolvedValue({ id: "acct_new" });
+  createConnectedAccountMock.mockResolvedValue({ id: "acct_new" });
   createOnboardingAccountLinkMock.mockResolvedValue({
     url: "https://connect.stripe.com/setup/xyz",
   });
@@ -72,7 +72,7 @@ describe("startStripeOnboardingAction", () => {
     const result = await startStripeOnboardingAction({}, new FormData());
 
     expect(result.error).toContain("nicht die erforderliche Berechtigung");
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
   });
 
   it("creates a new Express account, persists it tenant-scoped via the service-role client, and redirects to the Account Link", async () => {
@@ -107,7 +107,10 @@ describe("startStripeOnboardingAction", () => {
           // attempt has recorded a stripe_account_id yet.
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({ data: null, error: null }),
+              maybeSingle: async () => ({
+                data: { stripe_account_id: null, charge_model: "direct" },
+                error: null,
+              }),
             }),
           }),
           update: (payload: unknown) => {
@@ -133,18 +136,19 @@ describe("startStripeOnboardingAction", () => {
     expect(upsertedPayload).toMatchObject({
       tenant_id: "tenant-1",
       created_by_user_id: "user-1",
+      charge_model: "direct",
     });
     expect(upsertOptions).toMatchObject({ onConflict: "tenant_id", ignoreDuplicates: true });
 
-    expect(createExpressAccountMock).toHaveBeenCalledWith(
+    expect(createConnectedAccountMock).toHaveBeenCalledWith(
       { __fakeStripe: true },
-      { tenantId: "tenant-1", email: "owner@example.test" },
-      { idempotencyKey: "stripe-express-account:tenant-1" },
+      { tenantId: "tenant-1", email: "owner@example.test", chargeModel: "direct" },
+      { idempotencyKey: "stripe-direct-account:tenant-1" },
     );
     // Regression test (epic-7 batch review finding 1): the row is
     // written only via the service-role admin client, never the caller's
     // own session client -- `stripe_account_id` is always the value this
-    // action itself just received from `createExpressAccount()`, never
+    // action itself just received from `createConnectedAccount()`, never
     // something a client could supply directly.
     expect(updatedPayload).toMatchObject({ stripe_account_id: "acct_new" });
     expect(createOnboardingAccountLinkMock).toHaveBeenCalledWith(
@@ -191,7 +195,10 @@ describe("startStripeOnboardingAction", () => {
           // see it as still unset here -- Stripe itself must be called.
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({ data: null, error: null }),
+              maybeSingle: async () => ({
+                data: { stripe_account_id: null, charge_model: "direct" },
+                error: null,
+              }),
             }),
           }),
           update: () => ({
@@ -226,13 +233,13 @@ describe("startStripeOnboardingAction", () => {
 
     // The load-bearing assertion: both Stripe calls used the exact same
     // idempotency key (derived from tenant_id), so Stripe itself -- not
-    // just this app's retry logic -- would return the original Express
+    // just this app's retry logic -- would return the original connected
     // account rather than creating a second, orphaned one.
-    expect(createExpressAccountMock).toHaveBeenCalledTimes(2);
-    const [firstCallArgs, secondCallArgs] = createExpressAccountMock.mock.calls;
+    expect(createConnectedAccountMock).toHaveBeenCalledTimes(2);
+    const [firstCallArgs, secondCallArgs] = createConnectedAccountMock.mock.calls;
     expect(firstCallArgs).toBeDefined();
     expect(secondCallArgs).toBeDefined();
-    expect(firstCallArgs![2]).toEqual({ idempotencyKey: "stripe-express-account:tenant-1" });
+    expect(firstCallArgs![2]).toEqual({ idempotencyKey: "stripe-direct-account:tenant-1" });
     expect(secondCallArgs![2]).toEqual(firstCallArgs![2]);
 
     // Both attempts also (re-)upsert the same provisioning row -- the
@@ -279,7 +286,7 @@ describe("startStripeOnboardingAction", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => ({
-                data: { stripe_account_id: "acct_from_prior_attempt" },
+                data: { stripe_account_id: "acct_from_prior_attempt", charge_model: "destination" },
                 error: null,
               }),
             }),
@@ -302,7 +309,7 @@ describe("startStripeOnboardingAction", () => {
     // The load-bearing assertion (issue #92 real-bug finding): no second
     // Stripe Express account is ever created -- the reconciled row's
     // existing stripe_account_id is reused as-is.
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
     expect(adminUpdateCallCount).toBe(0);
     expect(createOnboardingAccountLinkMock).toHaveBeenCalledWith(
       { __fakeStripe: true },
@@ -336,7 +343,7 @@ describe("startStripeOnboardingAction", () => {
       "NEXT_REDIRECT:https://connect.stripe.com/setup/xyz",
     );
 
-    expect(createExpressAccountMock).not.toHaveBeenCalled();
+    expect(createConnectedAccountMock).not.toHaveBeenCalled();
     expect(createOnboardingAccountLinkMock).toHaveBeenCalledWith(
       { __fakeStripe: true },
       expect.objectContaining({ accountId: "acct_existing" }),

@@ -49,6 +49,7 @@ async function seedPaidPayment(
   admin: Client,
   tenantId: string,
   amountCents = 2000,
+  model = "destination",
 ): Promise<Seeded> {
   const orderId = randomUUID();
   const token = randomUUID();
@@ -62,16 +63,16 @@ async function seedPaidPayment(
 
   const stripeAccountId = `acct_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
   await admin.query(
-    `insert into payment_accounts (tenant_id, stripe_account_id, status, charges_enabled, payouts_enabled)
-     values ($1, $2, 'enabled', true, true)
+    `insert into payment_accounts (tenant_id, stripe_account_id, status, charges_enabled, payouts_enabled, charge_model)
+     values ($1, $2, 'enabled', true, true, $3)
      on conflict (tenant_id) do update set stripe_account_id = excluded.stripe_account_id, charges_enabled = true`,
-    [tenantId, stripeAccountId],
+    [tenantId, stripeAccountId, model],
   );
 
   const paymentId = randomUUID();
   await admin.query(
-    `insert into payments (id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status)
-     values ($1, $2, $3, $4, $5, $6, $7, 'EUR', 'paid')`,
+    `insert into payments (id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status, charge_model)
+     values ($1, $2, $3, $4, $5, $6, $7, 'EUR', 'paid', $8)`,
     [
       paymentId,
       tenantId,
@@ -80,6 +81,7 @@ async function seedPaidPayment(
       `pi_test_${randomUUID().replace(/-/g, "")}`,
       stripeAccountId,
       amountCents,
+      model,
     ],
   );
 
@@ -138,6 +140,40 @@ describe.skipIf(!dbAvailable)("refunds (ticket #26, risk:payment)", () => {
     });
     return { fixture: seeded, managerId, staffId };
   }
+
+  it("isolates immutable direct and destination snapshots across restaurants", async () => {
+    const seed = await seedFixtureWithManager();
+    fixture = seed.fixture;
+    const a = await seedPaidPayment(admin, fixture.tenantA.tenantId, 2000, "direct");
+    const b = await seedPaidPayment(admin, fixture.tenantB.tenantId);
+    const rows = await queryAsUser(
+      admin,
+      seed.managerId,
+      "select id, charge_model from payments where id in ($1,$2)",
+      [a.paymentId, b.paymentId],
+    );
+    expect(rows.rows).toEqual([{ id: a.paymentId, charge_model: "direct" }]);
+    await expect(
+      queryAsUser(admin, seed.managerId, "update payments set charge_model='direct' where id=$1", [
+        b.paymentId,
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      admin.query("update payments set charge_model='destination' where id=$1", [a.paymentId]),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      admin.query("update payment_accounts set charge_model='direct' where tenant_id=$1", [
+        fixture.tenantB.tenantId,
+      ]),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      admin.query(
+        `insert into payments (tenant_id,order_id,stripe_checkout_session_id,stripe_account_id,amount_cents,currency,charge_model)
+      select tenant_id,order_id,$2,stripe_account_id,amount_cents,currency,'destination' from payments where id=$1`,
+        [a.paymentId, `cs_test_${randomUUID()}`],
+      ),
+    ).rejects.toThrow(/charge model/);
+  });
 
   it("issues a full refund and transitions it pending -> succeeded", async () => {
     const seed = await seedFixtureWithManager();

@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import type { ChargeModel } from "./charge-model";
 import {
   deriveConnectAccountStatus,
   summarizeConnectAccountRequirements,
@@ -13,27 +14,34 @@ interface ConnectAccountSnapshot {
 }
 
 /**
- * Creates a Stripe Express connected account for a tenant (ticket #23,
- * ADR-0002). Country is fixed to Germany -- this app's current market -- and
- * capabilities are limited to the ones destination-charge checkout (ticket
- * #24) will need. No verification documents are ever handled by this
+ * New accounts use direct charges (#238). Keep the original Express request
+ * only for previously reserved accounts. No documents are handled by this
  * server: Stripe's hosted onboarding (Account Link, created separately)
  * collects them directly.
  *
  * `options.idempotencyKey` (issue #92): the caller passes a key derived from
  * the tenant's `payment_accounts` row (its primary key, `tenant_id`) so that
  * a retry after a failure elsewhere in the onboarding flow (e.g. the
- * subsequent DB write) reuses the exact same Stripe Express account instead
+ * subsequent DB write) reuses the exact same Stripe account instead
  * of creating a second, orphaned one.
  */
-export async function createExpressAccount(
+export async function createConnectedAccount(
   stripe: Stripe,
-  input: { tenantId: string; email?: string | null },
+  input: { tenantId: string; email?: string | null; chargeModel: ChargeModel },
   options?: Stripe.RequestOptions,
 ): Promise<Stripe.Account> {
   return stripe.accounts.create(
     {
-      type: "express",
+      ...(input.chargeModel === "direct"
+        ? {
+            controller: {
+              fees: { payer: "account" },
+              losses: { payments: "stripe" },
+              requirement_collection: "stripe",
+              stripe_dashboard: { type: "full" },
+            },
+          }
+        : { type: "express" }),
       country: "DE",
       email: input.email ?? undefined,
       capabilities: {

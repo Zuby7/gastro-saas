@@ -3,12 +3,16 @@ import { NextRequest } from "next/server";
 
 const constructEventMock = vi.fn();
 const claimEventMock = vi.fn();
+const paymentMock = vi.fn();
+vi.mock("@/lib/payments/webhook-service", () => ({
+  handleStripePaymentWebhookEvent: (...args: unknown[]) => paymentMock(...args),
+}));
 const applySnapshotMock = vi.fn();
 const updateWebhookEventMock = vi.fn();
 
 vi.mock("@/lib/stripe/client", () => ({
   createStripeClient: () => ({
-    webhooks: { constructEvent: constructEventMock },
+    webhooks: { constructEventAsync: constructEventMock },
   }),
   getStripeConnectWebhookSecret: () => "whsec_test",
 }));
@@ -51,6 +55,20 @@ beforeEach(() => {
 });
 
 describe("POST /api/webhooks/stripe-connect", () => {
+  it.each([
+    { livemode: true, account: "acct_1" },
+    { livemode: false, account: undefined },
+  ])("rejects live or misrouted events before claiming them: %j", async (scope) => {
+    constructEventMock.mockReturnValue({
+      id: "evt_fake",
+      type: "checkout.session.completed",
+      ...scope,
+    });
+    const { POST } = await import("./route");
+    expect((await POST(makeRequest("{}"))).status).toBe(400);
+    expect(claimEventMock).not.toHaveBeenCalled();
+  });
+
   it("rejects requests without a stripe-signature header", async () => {
     const { POST } = await import("./route");
     const response = await POST(makeRequest("{}", null));
@@ -71,6 +89,7 @@ describe("POST /api/webhooks/stripe-connect", () => {
 
   it("deduplicates a genuinely already-processed event and does not reprocess it", async () => {
     constructEventMock.mockReturnValue({
+      livemode: false,
       id: "evt_1",
       type: "account.updated",
       account: "acct_1",
@@ -86,8 +105,30 @@ describe("POST /api/webhooks/stripe-connect", () => {
     expect(applySnapshotMock).not.toHaveBeenCalled();
   });
 
+  it("dispatches a verified direct charge once and leaves failed deliveries retryable", async () => {
+    const event = {
+      livemode: false,
+      account: "acct_1",
+      id: "evt_direct",
+      type: "checkout.session.completed",
+    };
+    constructEventMock.mockReturnValue(event);
+    paymentMock.mockRejectedValueOnce(new Error("db offline"));
+    const { POST } = await import("./route");
+    expect((await POST(makeRequest("raw body"))).status).toBe(500);
+    expect(updateWebhookEventMock).not.toHaveBeenCalled();
+    expect((await POST(makeRequest("raw body"))).status).toBe(200);
+    expect(constructEventMock).toHaveBeenCalledWith("raw body", "sig_test", "whsec_test");
+    expect(paymentMock).toHaveBeenCalledWith(expect.anything(), event);
+    claimEventMock.mockResolvedValueOnce({ data: [{ already_processed: true }] });
+    await POST(makeRequest("raw body"));
+    expect(paymentMock).toHaveBeenCalledTimes(2);
+    expect(updateWebhookEventMock).toHaveBeenCalledTimes(1);
+  });
+
   it("updates payment_accounts on a verified account.updated event", async () => {
     constructEventMock.mockReturnValue({
+      livemode: false,
       id: "evt_2",
       type: "account.updated",
       account: "acct_1",
@@ -123,8 +164,10 @@ describe("POST /api/webhooks/stripe-connect", () => {
 
   it("ignores unrelated event types but still dedups/acknowledges them", async () => {
     constructEventMock.mockReturnValue({
+      livemode: false,
       id: "evt_3",
       type: "account.application.deauthorized",
+      account: "acct_1",
       created: 1_700_000_000,
     });
 
@@ -137,7 +180,13 @@ describe("POST /api/webhooks/stripe-connect", () => {
   });
 
   it("claim RPC failure is a hard error (never silently swallowed)", async () => {
-    constructEventMock.mockReturnValue({ id: "evt_4", type: "account.updated", created: 1 });
+    constructEventMock.mockReturnValue({
+      livemode: false,
+      id: "evt_4",
+      type: "account.updated",
+      account: "acct_1",
+      created: 1,
+    });
     claimEventMock.mockResolvedValue({ data: null, error: { message: "db error" } });
 
     const { POST } = await import("./route");
@@ -156,6 +205,7 @@ describe("POST /api/webhooks/stripe-connect", () => {
   describe("retry semantics (epic-7 batch review fix)", () => {
     it("first delivery: processing throws -> 500, event left reclaimable (processed_at update never called)", async () => {
       constructEventMock.mockReturnValue({
+        livemode: false,
         id: "evt_retry",
         type: "account.updated",
         account: "acct_1",
@@ -173,6 +223,7 @@ describe("POST /api/webhooks/stripe-connect", () => {
 
     it("second delivery of the SAME event id (still unprocessed) is genuinely reprocessed", async () => {
       const event = {
+        livemode: false,
         id: "evt_retry",
         type: "account.updated",
         account: "acct_1",
@@ -197,6 +248,7 @@ describe("POST /api/webhooks/stripe-connect", () => {
 
     it("third delivery of an already-successfully-processed event is a true no-op duplicate", async () => {
       constructEventMock.mockReturnValue({
+        livemode: false,
         id: "evt_retry",
         type: "account.updated",
         account: "acct_1",

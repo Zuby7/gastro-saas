@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import { createStripeClient } from "@/lib/stripe/client";
+import { stripeScope, type StripeChargeScope } from "@/lib/stripe/charge-model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordMenuAdminAuditEvent } from "@/lib/audit/record-menu-admin-audit-event";
 
@@ -368,17 +369,20 @@ export async function issueRefundForOrder(
 
   const { data: payment } = await supabase
     .from("payments")
-    .select("id, tenant_id, order_id, stripe_payment_intent_id, amount_cents, currency, status")
+    .select(
+      "id, tenant_id, order_id, stripe_payment_intent_id, stripe_account_id, charge_model, amount_cents, currency, status",
+    )
     .eq("tenant_id", input.tenantId)
     .eq("order_id", input.orderId)
     .eq("status", "paid")
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle<PaymentRow>();
+    .maybeSingle<PaymentRow & StripeChargeScope>();
 
   if (!payment || !payment.stripe_payment_intent_id) {
     throw new PaymentNotRefundableError();
   }
+  const scope = stripeScope(payment);
 
   const { data: existingRefunds } = await supabase
     .from("refunds")
@@ -451,15 +455,14 @@ export async function issueRefundForOrder(
         payment_intent: payment.stripe_payment_intent_id,
         amount: input.amountCents,
         reason: "requested_by_customer",
-        // ADR-0002 destination charge: claw back the connected account's
-        // transferred funds too, not just the platform account's balance.
-        reverse_transfer: true,
+        // A direct charge has no platform transfer to reverse.
+        ...(payment.charge_model === "destination" && { reverse_transfer: true }),
         metadata: {
           refund_id: reservedRefund.id,
           reason: input.reason,
         },
       },
-      { idempotencyKey: `refund:${reservedRefund.id}` },
+      { ...scope, idempotencyKey: `refund:${reservedRefund.id}` },
     );
 
     const admin = createSupabaseAdminClient();

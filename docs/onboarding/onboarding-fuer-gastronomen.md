@@ -248,6 +248,8 @@ Der Gast sieht jeden Schritt auf seinem Bestellstatus.
 
 _Abbildung 12: Die Seite Zahlungen im Testmodus._
 
+**Neue Verbindungen:** Sie erhalten ein eigenes vollständiges Stripe-Dashboard. Dort sehen Sie Ihre Zahlungen und Gebühren und bearbeiten Rückbuchungen selbst. Bestehende Express-Verbindungen bleiben unverändert. Im Testmodus verwenden Sie nur Testdaten. Es fließt kein echtes Geld.
+
 **Wofür?** Hier verbinden Sie Ihr Restaurant mit dem Zahlungsdienst Stripe und sehen, ob Zahlungen und Auszahlungen möglich sind.
 
 **So geht's:**
