@@ -1,5 +1,22 @@
 "use client";
 
+import { useState } from "react";
+import {
+  ChefHat,
+  Menu,
+  X,
+  LayoutDashboard,
+  BookOpen,
+  ClipboardList,
+  CreditCard,
+  ChartNoAxesCombined,
+  Star,
+  Plug,
+  ShieldCheck,
+  Store,
+  QrCode,
+} from "lucide-react";
+import { BRAND_NAME } from "../_landing/content";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -38,35 +55,63 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+const icons = [
+  LayoutDashboard,
+  BookOpen,
+  ClipboardList,
+  CreditCard,
+  ChartNoAxesCombined,
+  Star,
+  Plug,
+  ShieldCheck,
+  Store,
+  QrCode,
+];
+
 export function AccountNav() {
   const pathname = usePathname();
-
+  const [open, setOpen] = useState(false);
   return (
-    <header className="sticky top-0 z-10 border-b border-neutral-200 bg-surface">
-      <div className="mx-auto flex max-w-6xl items-center gap-6 overflow-x-auto px-5 py-3 sm:px-8">
-        <span className="shrink-0 font-display text-sm font-semibold tracking-wide text-foreground">
-          gastro-saas
-        </span>
-        <nav aria-label="Konto-Navigation" className="flex shrink-0 items-center gap-1">
-          {NAV_LINKS.map((link) => {
-            const active = isActive(pathname, link.href);
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? "page" : undefined}
-                className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${
-                  active
-                    ? "bg-surface-muted text-foreground"
-                    : "text-foreground-secondary hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
-        </nav>
+    <header
+      className="rail"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          setOpen(false);
+          event.currentTarget.querySelector("button")?.focus();
+        }
+      }}
+    >
+      <div className="rail-head">
+        <Link href="/" className="wordmark">
+          <ChefHat aria-hidden="true" />
+          {BRAND_NAME}
+        </Link>
+        <button
+          type="button"
+          aria-label={open ? "Menü schließen" : "Menü öffnen"}
+          aria-expanded={open}
+          aria-controls="account-links"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <X /> : <Menu />}
+        </button>
       </div>
+      <nav aria-label="Konto-Navigation" id="account-links" className={open ? "open" : ""}>
+        {NAV_LINKS.map((link, index) => {
+          const Icon = icons[index]!;
+          return (
+            <Link
+              key={link.href}
+              href={link.href}
+              aria-current={isActive(pathname, link.href) ? "page" : undefined}
+              onClick={() => setOpen(false)}
+            >
+              <Icon aria-hidden="true" size={18} />
+              {link.label}
+            </Link>
+          );
+        })}
+      </nav>
     </header>
   );
 }

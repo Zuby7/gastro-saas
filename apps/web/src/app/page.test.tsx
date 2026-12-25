@@ -110,14 +110,12 @@ describe("Home (Startseite / marketing landing page)", () => {
     expect(lazy.length).toBeGreaterThanOrEqual(6);
   });
 
-  it("decorative glow layers are aria-hidden", () => {
+  it("uses a single high-priority restaurant photo and hides decorative icons", () => {
     const { container } = render(<Home />);
-
-    const glows = container.querySelectorAll(".lp-glow");
-    expect(glows.length).toBeGreaterThan(0);
-    for (const glow of Array.from(glows)) {
-      expect(glow.closest('[aria-hidden="true"]')).not.toBeNull();
-    }
+    expect(container.querySelector(".lp-glow")).toBeNull();
+    expect(container.querySelectorAll('img[fetchpriority="high"]')).toHaveLength(1);
+    for (const icon of container.querySelectorAll("svg"))
+      expect(icon).toHaveAttribute("aria-hidden", "true");
   });
 
   it("uses no em dashes or en dashes in the visible copy", () => {

@@ -1,3 +1,4 @@
+import { CreditCard, FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccountContext } from "@/lib/auth/account-context";
@@ -28,7 +29,7 @@ interface PaymentAccountRow {
 
 const STATUS_LABEL: Record<PaymentAccountRow["status"], string> = {
   pending: "Onboarding läuft",
-  restricted: "Eingeschränkt -- weitere Angaben nötig",
+  restricted: "Eingeschränkt: weitere Angaben nötig",
   enabled: "Aktiv",
 };
 
@@ -107,7 +108,7 @@ export default async function PaymentsPage({
 
   return (
     <main className="min-h-screen bg-surface-secondary">
-      <div className="mx-auto flex max-w-2xl flex-col gap-6 p-8">
+      <div className="pay-settings mx-auto flex flex-col gap-6 p-8">
         <div className="flex items-center justify-between">
           <h1 className="font-display text-2xl font-semibold text-foreground">Zahlungen</h1>
           <Link
@@ -118,7 +119,8 @@ export default async function PaymentsPage({
           </Link>
         </div>
 
-        <p className="text-sm text-foreground">
+        <p className="test-note">
+          <FlaskConical size={18} aria-hidden="true" />
           Test-Modus: Stripe und PayPal verarbeiten nur Testzahlungen. Es fließt kein echtes Geld.
         </p>
 
@@ -127,6 +129,7 @@ export default async function PaymentsPage({
           className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-surface p-6"
         >
           <h2 id="payments-status-heading" className="text-lg font-medium text-foreground">
+            <CreditCard aria-hidden="true" size={22} />
             Stripe-Verbindungsstatus
           </h2>
 
@@ -137,9 +140,9 @@ export default async function PaymentsPage({
 
           {account ? (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-foreground">
-              <dt>Zahlungen möglich (charges_enabled)</dt>
+              <dt>Zahlungen möglich</dt>
               <dd>{account.charges_enabled ? "Ja" : "Nein"}</dd>
-              <dt>Auszahlungen möglich (payouts_enabled)</dt>
+              <dt>Auszahlungen möglich</dt>
               <dd>{account.payouts_enabled ? "Ja" : "Nein"}</dd>
               {account.requirements_summary ? (
                 <>

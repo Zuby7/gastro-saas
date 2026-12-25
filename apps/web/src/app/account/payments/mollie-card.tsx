@@ -1,5 +1,6 @@
 "use client";
 
+import { Wallet } from "lucide-react";
 import { usePreservedFormAction } from "@/lib/forms/use-preserved-form-action";
 import {
   disconnectMollieAction,
@@ -62,7 +63,7 @@ export function MollieCard({
   const statusText = !connected
     ? "Nicht verbunden"
     : needsReauth
-      ? "Verbindung abgelaufen -- bitte neu verbinden"
+      ? "Verbindung abgelaufen, bitte neu verbinden"
       : paypalEnabled
         ? "Verbunden, PayPal aktiv"
         : "Verbunden, PayPal noch nicht aktiviert";
@@ -73,15 +74,12 @@ export function MollieCard({
       className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-surface p-6"
     >
       <h2 id="mollie-heading" className="text-lg font-medium text-foreground">
-        PayPal über Mollie verbinden
+        <Wallet aria-hidden="true" size={22} /> PayPal über Mollie
       </h2>
 
       <p className="text-sm text-foreground">
-        Für PayPal-Zahlungen benötigt Ihr Restaurant ein eigenes Mollie-Konto. Dort müssen Sie
-        PayPal unter Einstellungen &gt; Zahlungsmethoden &gt; PayPal mit &quot;Mit PayPal
-        verbinden&quot; aktivieren; dafür ist ein PayPal-Geschäftskonto nötig. Das Geld geht direkt
-        an Ihr Konto, Sie sind selbst Vertragspartner und für Erstattungen zuständig. Aktuell nur im
-        Testmodus.
+        Verbinden Sie Ihr Mollie-Konto und aktivieren Sie dort PayPal als Zahlungsart. Dafür
+        brauchen Sie ein PayPal-Geschäftskonto.
       </p>
 
       {flashMessage ? (

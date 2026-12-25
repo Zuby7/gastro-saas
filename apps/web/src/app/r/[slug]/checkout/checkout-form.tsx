@@ -3,7 +3,7 @@
 import { usePreservedFormAction } from "@/lib/forms/use-preserved-form-action";
 import Link from "next/link";
 import { useState } from "react";
-import { CreditCard, Lock } from "lucide-react";
+import { CreditCard, Lock, ArrowRight, Wallet } from "lucide-react";
 import { checkoutAction, type CheckoutFormState } from "./actions";
 
 interface CheckoutFormProps {
@@ -34,7 +34,7 @@ export function CheckoutForm({
   const [paymentMethod, setPaymentMethod] = useState<"stripe" | "paypal">("stripe");
 
   return (
-    <form {...formAction} className="flex flex-col gap-6" noValidate>
+    <form {...formAction} className="checkout-form flex flex-col gap-6" noValidate>
       <div className="flex flex-col gap-1">
         <label htmlFor="customerName" className="text-sm font-medium text-foreground">
           Name
@@ -221,7 +221,7 @@ export function CheckoutForm({
               onChange={() => setPaymentMethod("stripe")}
               className="h-4 w-4 accent-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-600"
             />
-            Karte, Klarna, Apple Pay und weitere
+            <CreditCard size={19} aria-hidden="true" /> Karte, Klarna, Apple Pay und weitere
           </label>
           <label className="flex items-center gap-2 text-foreground">
             <input
@@ -232,7 +232,7 @@ export function CheckoutForm({
               onChange={() => setPaymentMethod("paypal")}
               className="h-4 w-4 accent-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-600"
             />
-            PayPal
+            <Wallet size={19} aria-hidden="true" /> PayPal
           </label>
         </fieldset>
       ) : null}
@@ -257,12 +257,14 @@ export function CheckoutForm({
         )}
       </div>
 
+      <p className="text-sm text-foreground-secondary">Testmodus: Es wird kein Geld abgebucht.</p>
       <button
         type="submit"
         disabled={isPending || !checkoutReady}
         className="rounded-md bg-brand-600 px-4 py-3 font-medium text-neutral-0 transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {isPending ? "Weiterleitung zur Zahlung…" : "Weiter zur Zahlung"}
+        <ArrowRight size={18} aria-hidden="true" />
       </button>
     </form>
   );

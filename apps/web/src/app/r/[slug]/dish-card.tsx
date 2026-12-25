@@ -83,9 +83,9 @@ function allergenNoticeText(notice: string): string {
 
 export function DishCard({ dish, tenantSlug, eagerImage = false }: DishCardProps) {
   return (
-    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(0,0,0,.04),0_8px_20px_rgba(0,0,0,.06)]">
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface">
       <div
-        className={`relative flex h-[120px] w-full items-center justify-center ${
+        className={`relative flex aspect-[16/10] w-full items-center justify-center ${
           dish.soldOut
             ? "bg-gradient-to-br from-neutral-200 to-neutral-300"
             : "bg-gradient-to-br from-gold-50 to-ember-100"
@@ -130,9 +130,9 @@ export function DishCard({ dish, tenantSlug, eagerImage = false }: DishCardProps
         minimum). See `public-menu-design.a11y.test.ts` and `dish-card.test.tsx`.
       */}
       <div className="flex flex-1 flex-col gap-1.5 p-4">
-        <h3 className="text-[15px] font-medium text-foreground">{dish.name}</h3>
+        <h3 className="text-lg font-semibold text-foreground">{dish.name}</h3>
         {dish.description ? (
-          <p className="line-clamp-3 text-[13px] text-foreground-secondary">{dish.description}</p>
+          <p className="line-clamp-3 text-sm text-foreground-secondary">{dish.description}</p>
         ) : null}
 
         {dish.labels.length > 0 ? (

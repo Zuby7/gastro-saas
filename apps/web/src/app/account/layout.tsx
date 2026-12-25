@@ -14,12 +14,14 @@ import { AccountNav } from "./account-nav";
  */
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="workbench">
       <AccountNav />
-      <div className="flex-1">{children}</div>
-      <footer className="border-t border-neutral-200 px-5 py-4 text-sm sm:px-8">
-        <PlatformCookieLink />
-      </footer>
+      <div className="min-w-0">
+        {children}
+        <footer className="border-t border-neutral-200 px-5 py-4 text-sm sm:px-8">
+          <PlatformCookieLink />
+        </footer>
+      </div>
     </div>
   );
 }

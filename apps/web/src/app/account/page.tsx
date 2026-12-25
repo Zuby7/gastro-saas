@@ -1,3 +1,4 @@
+import { BookOpen, ClipboardList, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -66,9 +67,11 @@ export default async function AccountPage({
 
   return (
     <main className="min-h-screen bg-surface-secondary">
-      <div className="mx-auto flex max-w-2xl flex-col gap-6 p-8">
+      <div className="mx-auto flex max-w-4xl flex-col gap-6 p-8">
         <div className="flex items-center justify-between">
-          <h1 className="font-display text-2xl font-semibold text-foreground">Willkommen</h1>
+          <h1 className="font-display text-2xl font-semibold text-foreground">
+            {membership?.tenants?.name ?? "Willkommen"}
+          </h1>
           <form action={logoutAction}>
             <button
               type="submit"
@@ -116,6 +119,31 @@ export default async function AccountPage({
                 : undefined
             }
           />
+        ) : null}
+        {membership?.tenants ? (
+          <nav className="flex flex-wrap gap-3" aria-label="Schnellzugriff">
+            <Link
+              className="flex gap-2 items-center rounded-md bg-brand-700 px-4 py-3 text-white text-sm font-medium"
+              href="/account/orders"
+            >
+              <ClipboardList size={17} aria-hidden="true" />
+              Bestellungen
+            </Link>
+            <Link
+              className="flex gap-2 items-center rounded-md border border-neutral-200 bg-surface px-4 py-3 text-sm font-medium"
+              href="/account/menu"
+            >
+              <BookOpen size={17} aria-hidden="true" />
+              Speisekarte bearbeiten
+            </Link>
+            <Link
+              className="flex gap-2 items-center px-2 py-3 text-sm font-medium text-link-foreground"
+              href={`/r/${membership.tenants.slug}`}
+            >
+              Gästeansicht
+              <ArrowUpRight size={17} aria-hidden="true" />
+            </Link>
+          </nav>
         ) : null}
         {membership ? <InviteMemberForm roles={roles ?? []} /> : null}
 

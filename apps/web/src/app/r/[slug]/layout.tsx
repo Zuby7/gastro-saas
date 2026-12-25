@@ -20,9 +20,9 @@ export default async function PublicRestaurantLayout({
   const { slug } = await params;
 
   return (
-    <>
+    <div className="guest">
       {children}
       <CookieConsentBanner tenantSlug={slug} />
-    </>
+    </div>
   );
 }

@@ -38,33 +38,8 @@
   /* Accent text (prices, totals, accent links): ember-700 fails AA on dark surfaces, so it swaps to ember-300 in dark mode (issue #159). */
   --accent-foreground: var(--color-ember-700);
 
-  /*
-   * Landing page gradient/glow helper tokens (issue #196). Built only from
-   * existing palette variables (color-mix over token colors), with dark-scheme
-   * variants below. Text-bearing gradients (header bar, CTA band) always keep
-   * light text on dark stops; see `app/page.a11y.test.ts` for the checked pairs.
-   */
   --lp-muted: var(--color-neutral-600);
   --lp-accent: var(--color-ember-700);
-  --lp-glare: color-mix(in srgb, var(--color-gold-200) 26%, transparent);
-  --lp-text-from: var(--color-brand-600);
-  --lp-text-to: var(--color-ember-500);
-  --lp-glow-brand: color-mix(in srgb, var(--color-brand-400) 26%, transparent);
-  --lp-glow-ember: color-mix(in srgb, var(--color-ember-300) 26%, transparent);
-  --lp-glow-gold: color-mix(in srgb, var(--color-gold-200) 34%, transparent);
-  --lp-glass: color-mix(in srgb, var(--surface) 72%, transparent);
-  --lp-glass-border: color-mix(in srgb, var(--foreground) 14%, transparent);
-  --lp-holo-1: var(--color-brand-400);
-  --lp-holo-2: var(--color-ember-300);
-  --lp-holo-3: var(--color-gold-200);
-  --lp-holo-4: var(--color-brand-200);
-  --lp-bar-from: var(--color-espresso-900);
-  --lp-bar-via: var(--color-espresso-800);
-  --lp-bar-to: var(--color-ember-700);
-  --lp-band-from: var(--color-brand-800);
-  --lp-band-via: var(--color-espresso-900);
-  --lp-band-to: var(--color-ember-700);
-  --lp-shadow: color-mix(in srgb, var(--color-espresso-900) 22%, transparent);
 }
 
 @theme inline {
@@ -110,16 +85,6 @@
     --accent-foreground: var(--color-ember-300);
     --lp-muted: var(--color-neutral-200);
     --lp-accent: var(--color-ember-200);
-    --lp-glare: color-mix(in srgb, var(--color-gold-200) 12%, transparent);
-    --lp-text-from: var(--color-brand-300);
-    --lp-text-to: var(--color-ember-300);
-    --lp-glow-brand: color-mix(in srgb, var(--color-brand-500) 24%, transparent);
-    --lp-glow-ember: color-mix(in srgb, var(--color-ember-500) 24%, transparent);
-    --lp-glow-gold: color-mix(in srgb, var(--color-gold-400) 20%, transparent);
-    --lp-holo-1: var(--color-brand-300);
-    --lp-holo-3: var(--color-gold-300);
-    --lp-holo-4: var(--color-brand-400);
-    --lp-shadow: color-mix(in srgb, var(--color-neutral-900) 70%, transparent);
   }
 }
 
@@ -136,13 +101,7 @@ body {
  * `clip-path` polygon -- no image asset, no motion. Applied to cards that
  * literally represent "your order" (cart summary, checkout's pre-submit
  * order summary, order-status page's live-status card), never in the admin
- * UI. One narrow, deliberate exception (added for the marketing landing
- * page redesign, `app/page.tsx`): the hero's order-ticket mockup (a
- * representative, non-live sample order used as the page's single bold
- * visual anchor, per explicit design-brief instruction to reuse this exact
- * established motif rather than invent a new shape) and the closing CTA
- * band's top edge, which echoes that same hero motif. Still not a general
- * license to use it decoratively elsewhere.
+ * UI.
  *
  * `--ticket-notch` controls the tooth depth; the extra bottom padding makes
  * room so real content isn't clipped by the zigzag. Purely presentational --
@@ -215,4 +174,294 @@ body {
   background: var(--color-gold-50);
   color: var(--color-gold-800);
   transform: rotate(-1.5deg);
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+.wordmark svg {
+  color: var(--link-foreground);
+}
+body :where(h1, h2, h3, h4, label, button, a, p, dd, li) {
+  overflow-wrap: anywhere;
+}
+body :is(.tracking-tight, .tracking-wide, .tracking-widest) {
+  letter-spacing: 0;
+}
+body
+  :where(
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]),
+    textarea,
+    select
+  ) {
+  background-color: var(--surface);
+  min-width: 0;
+  max-width: 100%;
+}
+body :where(input, textarea, select, a, button, summary):focus-visible {
+  outline: 2px solid var(--link-foreground);
+  outline-offset: 3px;
+}
+body :where(button:not(:disabled), summary) {
+  cursor: pointer;
+}
+body :where(.bg-brand-600):not(:disabled):hover {
+  background-color: var(--color-brand-800);
+}
+.auth-flow {
+  width: 100%;
+  padding-block: 3rem;
+}
+.auth-flow .wordmark {
+  margin-bottom: 1.25rem;
+}
+.auth-flow h1 {
+  font-size: 1.85rem;
+}
+.auth-flow input,
+.checkout-form input:not([type="radio"], [type="checkbox"]) {
+  min-height: 46px;
+}
+.auth-flow button[type="submit"],
+.checkout-form button[type="submit"] {
+  min-height: 48px;
+}
+.auth-flow form {
+  gap: 1.2rem;
+}
+.auth-flow :where(input, textarea),
+.checkout-form :where(input, textarea) {
+  margin-top: 0.25rem;
+}
+
+.workbench {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--surface-secondary);
+}
+.workbench .font-display {
+  font-family: var(--font-sans);
+}
+.workbench h1 {
+  font-weight: 650;
+}
+
+.workbench main :is(.rounded-2xl, .rounded-3xl) {
+  border-radius: 8px;
+}
+.workbench main section.bg-surface {
+  box-shadow: none;
+}
+.workbench .pay-settings {
+  max-width: 54rem;
+}
+.pay-settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.6rem;
+  border: 1px solid var(--color-neutral-200);
+  background: var(--surface);
+  border-radius: 8px;
+}
+.pay-settings h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.pay-settings section :where(button, a) {
+  font-size: 0.92rem;
+  min-height: 42px;
+}
+.pay-settings dl {
+  grid-template-columns: 1fr minmax(4rem, 1fr);
+  row-gap: 0.5rem;
+}
+.pay-settings dd {
+  text-align: right;
+}
+.pay-settings section :is(button, a).bg-brand-600 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.test-note {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.925rem;
+  color: var(--link-foreground);
+}
+.test-note svg,
+.pay-settings h2 svg {
+  flex-shrink: 0;
+}
+.rail {
+  background: var(--surface);
+  border-right: 1px solid var(--color-neutral-200);
+  padding: 1.5rem 1rem;
+  height: 100dvh;
+  overflow-y: auto;
+  position: sticky;
+  top: 0;
+  z-index: 25;
+}
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 0.6rem;
+}
+.rail-head button {
+  display: none;
+}
+.rail nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 2rem;
+}
+.rail nav a {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  border-radius: 6px;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+}
+.rail nav a:hover {
+  background: var(--surface-muted);
+  color: var(--foreground);
+}
+.rail nav a[aria-current] {
+  background: var(--color-brand-800);
+  color: white;
+}
+.rail nav a:nth-child(7) {
+  margin-top: 1.5rem;
+}
+.guest > main > header {
+  background: #12392e;
+  color: white;
+}
+.guest .font-display {
+  font-family: var(--font-sans);
+}
+.guest h1 {
+  font-family: Georgia, serif;
+  font-weight: normal;
+}
+.guest :is(h1, h2, h3) {
+  line-height: 1.2;
+}
+.guest .ticket-edge {
+  clip-path: none;
+  border-radius: 8px;
+  border: 1px solid var(--color-neutral-200);
+  padding: 1.3rem;
+}
+.guest article img {
+  object-fit: cover;
+}
+.checkout-form {
+  padding-block: 0.6rem;
+}
+.checkout-form fieldset label:has(input[type="radio"]) {
+  padding: 0.9rem;
+  gap: 0.75rem;
+  background: var(--surface);
+  border-radius: 7px;
+  border: 1px solid var(--color-neutral-300);
+  cursor: pointer;
+}
+.checkout-form label:has(input[type="radio"]:checked) {
+  outline: 2px solid var(--link-foreground);
+  outline-offset: -2px;
+}
+.checkout-form legend {
+  margin-bottom: 0.75rem;
+}
+.checkout-form button[type="submit"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+@media (max-width: 1040px) {
+  .workbench {
+    display: block;
+  }
+  .rail {
+    height: auto;
+    max-height: 85dvh;
+    border: 0;
+    border-bottom: 1px solid var(--color-neutral-200);
+    padding: 0.55rem 0.8rem;
+  }
+  .rail-head button {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+  }
+  .rail nav {
+    margin-top: 0.6rem;
+  }
+  .rail nav:not(.open) {
+    display: none;
+  }
+  .rail nav a:nth-child(7) {
+    margin-top: 0;
+  }
+}
+@media (max-width: 640px) {
+  .workbench main > div.p-8,
+  .auth-flow {
+    padding: 1.4rem 1.15rem;
+  }
+  .workbench .pay-settings section {
+    padding: 1.15rem;
+  }
+  .guest > main > header > div {
+    flex-wrap: wrap;
+  }
+  .guest .checkout-form .whitespace-nowrap {
+    white-space: normal;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .workbench,
+  .guest,
+  .auth-flow {
+    --color-neutral-200: #4b524f;
+    --color-neutral-300: #838b85;
+  }
+  .workbench,
+  .guest,
+  .auth-flow {
+    --foreground-secondary: #c8cfcb;
+  }
+  .landing .site-actions .lp-button {
+    background: var(--color-brand-700);
+  }
+}
+@media print {
+  .rail {
+    display: none;
+  }
+  .workbench {
+    display: block;
+  }
 }
