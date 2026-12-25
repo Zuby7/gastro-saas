@@ -76,7 +76,7 @@ _Abbildung 4: Der Warenkorb mit Mengen-Knöpfen._
 
 ![Kasse auf dem Handy mit der Liste der bestellten Artikel, den Feldern Name, Telefonnummer, Hinweis, Auswahl Abholung oder Tisch, Häkchen für AGB und Datenschutz und dem Knopf "Weiter zur Zahlung"](img/23-gast-kasse.png)
 
-_Abbildung 5: Die Kasse. Sie listet die Artikel auf. Welche Zahlarten angeboten werden, hängt von den Einstellungen bei Stripe ab. PayPal wird derzeit **nicht** angeboten (siehe [Häufige Fragen](#10-häufige-fragen))._
+_Abbildung 5: Die Kasse. Sie listet die Artikel auf. Welche Zahlarten angeboten werden, hängt von den Einstellungen bei Stripe ab. PayPal ist nach Verbindung mit Mollie im Testmodus verfügbar (siehe [Häufige Fragen](#10-häufige-fragen))._
 
 ### Schritt 5: Bezahlen
 
@@ -455,7 +455,7 @@ Bricht ein Gast bei Stripe ab, kann er auf seiner Bestellstatus-Seite mit **Erne
 
 ### Zahlarten und PayPal
 
-Angeboten wird, was Stripe für Ihr Konto freigibt (zum Beispiel Karte). **PayPal wird nicht angeboten.** Stripe unterstützt PayPal bei Zahlungen direkt an Ihr Restaurant nicht. Eine Lösung über einen anderen Zahlungsdienst ist in Arbeit, aber **noch nicht verfügbar**.
+Angeboten wird, was Stripe für Ihr Konto freigibt (zum Beispiel Karte). **PayPal** erscheint nur, wenn der Inhaber unter Zahlungen das eigene Mollie-Konto verbunden und dort PayPal aktiviert hat. Im Testmodus wird kein Geld abgebucht.
 
 ---
 
@@ -546,7 +546,7 @@ Ja. Jede Bestellung ist unabhängig. Der Gast sieht den Status jeder Bestellung 
 Dazu enthält diese Anleitung keine Angaben. Zahlungsgebühren fallen bei Stripe an, sobald echtes Geld fließt. Fragen Sie vor dem Echtbetrieb nach den genauen Konditionen.
 
 **11a. Gibt es PayPal?**
-Nein. Stripe unterstützt PayPal bei Zahlungen direkt an Ihr Restaurant nicht. Eine Lösung über einen anderen Zahlungsdienst ist in Arbeit, aber **noch nicht verfügbar**.
+Ja, im Testmodus über Mollie Connect. Aktivieren Sie PayPal im Mollie-Dashboard und verbinden Sie das Konto unter Zahlungen. Für die Anbindung muss die Plattform zuvor bei Mollie eingerichtet sein.
 
 **12. Kann ich Lieferando oder Wolt anbinden?**
 Nein. Eine solche Anbindung gibt es **nicht**. Die Seite Integrationen ist nur ein Test (siehe [Integrationen](#integrationen)).

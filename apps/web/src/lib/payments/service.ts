@@ -62,7 +62,7 @@ async function fetchChargeReadyAccount(tenantId: string): Promise<StripeChargeSc
  * the order's own guarded total (see the payments migration's header for
  * the same rationale, enforced a second time at the DB layer).
  */
-async function fetchOrderPaymentSnapshot(
+export async function fetchOrderPaymentSnapshot(
   tenantId: string,
   orderId: string,
 ): Promise<OrderPaymentSnapshot> {
@@ -311,7 +311,7 @@ export async function resumeCheckoutSessionForOrder(
 
   if (error) throw new Error("Cannot look up the checkout session.");
   const latest = payments?.[0];
-  if (!latest) {
+  if (!latest?.stripe_checkout_session_id) {
     return { kind: "expired" };
   }
 

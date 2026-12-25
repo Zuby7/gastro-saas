@@ -4,6 +4,21 @@ import { getAccountContext } from "@/lib/auth/account-context";
 import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permissions";
 import { OnboardingButton } from "./onboarding-button";
 
+import { MollieCard } from "./mollie-card";
+
+const MOLLIE_FLASH_MESSAGES: Record<string, string> = {
+  connected: "Mollie wurde verbunden. PayPal ist aktiv und im Checkout verfügbar.",
+  connected_no_paypal:
+    "Mollie wurde verbunden, aber PayPal ist in Ihrem Mollie-Konto noch nicht aktiviert. Aktivieren Sie PayPal im Mollie-Dashboard und prüfen Sie den Status erneut.",
+  disconnected: "Die Verbindung wurde getrennt.",
+  forbidden: "Sie haben nicht die erforderliche Berechtigung, die PayPal-Verbindung zu ändern.",
+  unavailable: "PayPal über Mollie ist auf dieser Plattform noch nicht eingerichtet.",
+  denied: "Die Freigabe bei Mollie wurde abgebrochen. Es wurde nichts verbunden.",
+  invalid_state:
+    "Die Verbindungsanfrage ist abgelaufen oder ungültig. Bitte starten Sie die Verbindung erneut.",
+  failed: "Die Verbindung mit Mollie ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+};
+
 interface PaymentAccountRow {
   status: "pending" | "restricted" | "enabled";
   charges_enabled: boolean;
@@ -24,7 +39,9 @@ const STATUS_LABEL: Record<PaymentAccountRow["status"], string> = {
  * TEST MODE ONLY: the underlying Stripe calls (`lib/stripe/client.ts`)
  * hard-refuse a non-test-mode secret key.
  */
-export default async function PaymentsPage() {
+export default async function PaymentsPage({
+  searchParams,
+}: { searchParams?: Promise<{ mollie?: string }> } = {}) {
   const { supabase, user, membership } = await getAccountContext();
 
   if (!user) {
@@ -72,14 +89,21 @@ export default async function PaymentsPage() {
     }
   })();
 
-  const [{ data: account }, canConnect] = await Promise.all([
+  const [{ data: account }, canConnect, { data: mollieRows }] = await Promise.all([
     supabase
       .from("payment_accounts")
       .select("status, charges_enabled, payouts_enabled, requirements_summary")
       .eq("tenant_id", membership.tenantId)
       .maybeSingle<PaymentAccountRow>(),
     canConnectPromise,
+    supabase.rpc("get_mollie_connection_status", { p_tenant_id: membership.tenantId }),
   ]);
+  const mollieStatus = Array.isArray(mollieRows) ? mollieRows[0] : null;
+  const code = (await searchParams)?.mollie;
+  const flashMessage =
+    code && Object.hasOwn(MOLLIE_FLASH_MESSAGES, code)
+      ? (MOLLIE_FLASH_MESSAGES[code] ?? null)
+      : null;
 
   return (
     <main className="min-h-screen bg-surface-secondary">
@@ -95,8 +119,7 @@ export default async function PaymentsPage() {
         </div>
 
         <p className="text-sm text-foreground">
-          Test-Modus: Es werden ausschließlich Stripe-Testzahlungen verarbeitet, bis eine
-          Produktivfreigabe ausdrücklich erteilt wurde.
+          Test-Modus: Stripe und PayPal verarbeiten nur Testzahlungen. Es fließt kein echtes Geld.
         </p>
 
         <section
@@ -146,6 +169,13 @@ export default async function PaymentsPage() {
             </p>
           )}
         </section>
+        <MollieCard
+          connected={Boolean(mollieStatus)}
+          needsReauth={mollieStatus?.status === "needs_reauth"}
+          paypalEnabled={Boolean(mollieStatus?.paypal_enabled)}
+          canConnect={canConnect}
+          flashMessage={flashMessage}
+        />
       </div>
     </main>
   );
