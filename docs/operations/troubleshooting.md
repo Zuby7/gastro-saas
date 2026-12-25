@@ -26,8 +26,8 @@ Real problems hit while building and deploying this project, as symptom -> cause
 
 ### Every request returns 500: "Dynamic require of middleware-manifest.json is not supported"
 
-- **Cause**: `next@16.2.12` `getMiddlewareManifest()` uses a raw `require()`, unsupported in workerd (upstream opennextjs-cloudflare#1380).
-- **Fix**: the repo carries `patches/next@16.2.12.patch` (`pnpm patch`, listed in `pnpm-workspace.yaml`). Keep it when changing `next`; rebuild with `build:cf`. A bare `pnpm install` without the patch reintroduces the bug.
+- **Cause**: `next@16.5.3` `getMiddlewareManifest()` uses a raw `require()`, unsupported in workerd (upstream opennextjs-cloudflare#1380).
+- **Fix**: the repo carries `patches/next@16.5.3.patch` (`pnpm patch`, listed in `pnpm-workspace.yaml`). Keep it when changing `next`; rebuild with `build:cf`. A bare `pnpm install` without the patch reintroduces the bug.
 
 ### Stripe calls fail with "An error occurred with our connection to Stripe"
 

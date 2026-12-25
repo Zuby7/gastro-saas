@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build:cf": "opennextjs-cloudflare build",
+    "build:cf": "node --require ./scripts/windows-symlink-fix.cjs node_modules/@opennextjs/cloudflare/dist/cli/index.js build",
     "preview:cf": "opennextjs-cloudflare preview",
     "deploy:cf": "opennextjs-cloudflare deploy",
     "test:coverage": "vitest run --coverage"
@@ -49,6 +49,7 @@
     "jsdom": "^25.0.1",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "^8.2.5",
     "vitest": "^4.1.12",
     "wrangler": "^4.177.0"
   }
