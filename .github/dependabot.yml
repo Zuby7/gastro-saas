@@ -7,6 +7,11 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+    ignore:
+      # Pinned with a version-specific patch the Cloudflare Worker needs
+      # (pnpm-workspace.yaml, docs/operations/deployment-strategy.md).
+      # Check Next.js releases by hand and re-create the patch when updating.
+      - dependency-name: next
     groups:
       minor-and-patch:
         update-types: [minor, patch]

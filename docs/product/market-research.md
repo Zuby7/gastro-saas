@@ -24,7 +24,7 @@ Delivery-led businesses, businesses that require a POS connection, multi-locatio
 | orderbird QR | 39.90 EUR plus POS from 99.90 EUR     | not stated                                       | not stated |
 | SIDES        | 74 to 659 EUR                         | 0 %                                              | 24 months  |
 | gastronovi   | 69 EUR, or 29 EUR plus 5 % of revenue | 0 % or 5 %                                       | 3 months   |
-| MenuBear     | 59 EUR                                | not stated                                       | not stated |
+| MenuBear     | 0 EUR (menu only) / 59 EUR            | 0 %                                              | none       |
 
 The market is crowded, and many vendors already target GloriaFood users.
 

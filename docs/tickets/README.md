@@ -25,14 +25,14 @@ Stand 2026-11-22. Jedes Epic = Milestone = Parent-Issue (GitHub Sub-Issues). Fol
 | 11 Betrieb & Härtung                                  | 11        | #183         | #35 #37 #89                                                    |
 | 12 Integrationsfundament                              | 12        | #184         | #38 #39                                                        |
 | 13 Compliance & Datenschutz                           | 13        | #146         | #36 #41 #123 #162 #163 #164 #166                               |
-| 14 Betrieb & Deployment (Cloudflare/Stripe-Testmodus) | 14        | #185         | #157 #193 #195 #200 #209 #212 #213 #218 #220 #221 #222         |
+| 14 Betrieb & Deployment (Cloudflare/Stripe-Testmodus) | 14        | #185         | #157 #193 #195 #200 #209 #212 #213 #218 #220 #221 #222 #238    |
 | 15 Qualität, Tests & Barrierefreiheit                 | 15        | #186         | #76 #83 #159 #191 #203 #204 #205 #210 #214 #215 #216 #219 #223 |
 
 Hinweis: Die Tickets #211 bis #225 wurden am 2026-11-22 nachträglich für bereits gemergte PRs angelegt (jeweils mit PR-Verweis im Ticket). Spiegeldateien 45 bis 53 gehören zu #193, #195, #196, #200, #203, #204, #205, #209, #210.
 
 Hinweis: #164 (Code gemergt in PR #169) bleibt offen, bis das pg_cron-SQL manuell in der gehosteten DB ausgeführt wurde (`status:blocked-on-external`). Project-Board-Status (Workflow Status) ist noch nicht gesetzt, siehe Backlog-Bereinigung.
 
-Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83, #120, #121 und #123 als längst umgesetzt erkannt und mit Verweis auf den jeweiligen PR geschlossen (#133, #139, #129, #127, #136, #137, #138). #193 ist abgeschlossen: PayPal kommt über Mollie (#195). Die Sammeltickets #227, #229, #232 und #235 sind gemergt (PRs #231, #230, #233, #236) und haben keine Spiegeldatei. Neu ist #238 (Stripe Direct Charges, ADR-0005).
+Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83, #120, #121 und #123 als längst umgesetzt erkannt und mit Verweis auf den jeweiligen PR geschlossen (#133, #139, #129, #127, #136, #137, #138). #193 ist abgeschlossen: PayPal kommt über Mollie (#195). Die Sammeltickets #227, #229, #232 und #235 sind gemergt (PRs #231, #230, #233, #236) und haben keine Spiegeldatei. Neu ist #238 (Stripe Direct Charges, ADR-0005, Spiegeldatei 54).
 
 ## Offene Punkte
 
