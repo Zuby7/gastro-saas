@@ -14,13 +14,14 @@
 
 ## Architecture and data
 
-| Document                                                                                                       | What it covers                                                                  |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [architecture/adr/0001-stack-and-modular-monolith.md](architecture/adr/0001-stack-and-modular-monolith.md)     | Stack choice (Next.js, Supabase, Stripe Connect, Cloudflare), modular monolith  |
-| [architecture/adr/0002-stripe-connect-account-model.md](architecture/adr/0002-stripe-connect-account-model.md) | Express accounts, destination charges with `on_behalf_of`, liability            |
-| [architecture/system-context.md](architecture/system-context.md)                                               | Actors and external systems                                                     |
-| [architecture/domain-boundaries.md](architecture/domain-boundaries.md)                                         | Module ownership and dependency rules, package layout                           |
-| [data/domain-model.md](data/domain-model.md)                                                                   | Tables and cross-cutting data rules (money in cents, immutability, soft delete) |
+| Document                                                                                                       | What it covers                                                                           |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [architecture/adr/0001-stack-and-modular-monolith.md](architecture/adr/0001-stack-and-modular-monolith.md)     | Stack choice (Next.js, Supabase, Stripe Connect, Cloudflare), modular monolith           |
+| [architecture/adr/0002-stripe-connect-account-model.md](architecture/adr/0002-stripe-connect-account-model.md) | Express accounts, destination charges with `on_behalf_of`, liability                     |
+| [architecture/adr/0005-stripe-direct-charges.md](architecture/adr/0005-stripe-direct-charges.md)               | Direct charges: the restaurant bears Stripe fees and disputes (supersedes parts of 0002) |
+| [architecture/system-context.md](architecture/system-context.md)                                               | Actors and external systems                                                              |
+| [architecture/domain-boundaries.md](architecture/domain-boundaries.md)                                         | Module ownership and dependency rules, package layout                                    |
+| [data/domain-model.md](data/domain-model.md)                                                                   | Tables and cross-cutting data rules (money in cents, immutability, soft delete)          |
 
 ## Security, legal, testing
 
@@ -47,6 +48,7 @@
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | [product/product-vision.md](product/product-vision.md)                                 | Vision and target users                                                  |
 | [product/mvp-scope.md](product/mvp-scope.md)                                           | MVP scope                                                                |
+| [product/market-research.md](product/market-research.md)                               | First pilot segments, competitors, market facts, contact rules           |
 | [product/non-goals.md](product/non-goals.md)                                           | What is deliberately not built                                           |
 | [platform/service-register.md](platform/service-register.md)                           | External services, free-tier limits, license policy                      |
 | [decisions/assumptions.md](decisions/assumptions.md)                                   | Decisions made without asking, user-directed decisions, residual risks   |

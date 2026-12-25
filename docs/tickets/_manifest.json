@@ -441,5 +441,12 @@
     "labels": ["type:security", "area:ordering", "priority:medium", "risk:security"],
     "milestone": 15,
     "issue": 210
+  },
+  {
+    "file": "docs/tickets/54-epic14-stripe-direct-charges.md",
+    "title": "Stripe: Restaurant statt Plattform trägt Gebühren und Rückbuchungen (Direct Charges)",
+    "labels": ["type:feature", "area:payments", "risk:payment", "priority:high"],
+    "milestone": 14,
+    "issue": 238
   }
 ]
