@@ -71,6 +71,16 @@ beforeEach(() => {
 });
 
 describe("createMolliePaymentForOrder", () => {
+  it("refuses a checkout redirect outside the payment provider", async () => {
+    createMolliePaymentMock.mockResolvedValueOnce({
+      id: "tr_example",
+      mode: "test",
+      checkoutUrl: "https://www.mollie.com.example.org/checkout/test",
+    });
+    await expect(createMolliePaymentForOrder(input)).rejects.toThrow("Unexpected Mollie");
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
   it.each(["live", null])("refuses a checkout without verified test mode (%s)", async (mode) => {
     createMolliePaymentMock.mockResolvedValueOnce({
       id: "tr_example",

@@ -98,7 +98,14 @@ beforeEach(() => {
   resolveTenantIdBySlugMock.mockResolvedValue("tenant-1");
   reserveAndCheckRateLimitMock.mockResolvedValue({ limited: false });
   paymentsSelectResult.mockReturnValue({
-    data: [{ stripe_checkout_session_id: "cs_test_1", created_at: "2026-11-22T10:00:00Z" }],
+    data: [
+      {
+        stripe_checkout_session_id: "cs_test_1",
+        stripe_account_id: "acct_original",
+        charge_model: "direct",
+        created_at: "2026-11-22T10:00:00Z",
+      },
+    ],
     error: null,
   });
 });
@@ -149,7 +156,11 @@ describe("retryPaymentAction", () => {
     await expect(run("demo", "raw-token", form)).rejects.toThrow(
       "NEXT_REDIRECT:https://checkout.stripe.com/x",
     );
-    expect(retrieveSessionMock).toHaveBeenCalledWith("cs_test_1");
+    expect(retrieveSessionMock).toHaveBeenCalledWith(
+      "cs_test_1",
+      {},
+      { stripeAccount: "acct_original" },
+    );
     expect(createSessionMock).not.toHaveBeenCalled();
   });
 

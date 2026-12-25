@@ -72,6 +72,10 @@ export async function createMolliePaymentForOrder(
   if (payment.mode !== "test" || !payment.checkoutUrl) {
     throw new Error("Mollie did not return a hosted checkout URL.");
   }
+  const checkout = new URL(payment.checkoutUrl);
+  if (checkout.origin !== "https://www.mollie.com" || !checkout.pathname.startsWith("/checkout/")) {
+    throw new Error("Unexpected Mollie checkout destination.");
+  }
 
   const { error: insertError } = await admin.from("payments").insert({
     tenant_id: input.tenantId,
