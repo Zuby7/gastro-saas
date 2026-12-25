@@ -159,7 +159,7 @@ Operational rollout of the migration: [deployment-strategy.md](../operations/dep
 ### Open risks after the audit (not fixed or not verified)
 
 - **CSP is not strict.** Scripts and styles still allow `'unsafe-inline'` because of Next.js bootstrap scripts; a nonce-based CSP is a follow-up (see [code-health.md](../development/code-health.md)). Impact: reduced XSS defence in depth, not an open XSS.
-- **Webhook residue (#209).** `markOrderCancelledForPaymentFailure` only logs a failed insert into `order_status_events` and ignores a failed `payments` update, so the event counts as processed. Also unverified: whether `stripe_checkout_session_id` and `stripe_payment_intent_id` are unique; a `maybeSingle()` with several matches now throws permanently and Stripe retries until the endpoint is disabled.
+- **Webhook residue (#209), closed.** A failed insert into `order_status_events` or a failed `payments` update now throws (route answers 5xx), a redelivery closes a payment left `pending` on a cancelled order, and the non-unique `stripe_payment_intent_id` lookup picks the newest row.
 - **Registration enumeration residue (#209).** The 500 ms padding may be shorter than the confirmation-mail send for new accounts (timing channel), and the mail rate limit is a second channel. Both are documented, not closed. Whether `enable_confirmations` is active on the hosted Supabase project is **unverified**; if it is off, enumeration stays possible.
 - **Cart creation has no per-IP rate limit (#210).** Needs a migration extending the allowed scopes of `auth_rate_limit_attempts`.
 - **Hashed visitor IPs are not purged on the hosted project until the pg_cron SQL is run (#164).** Privacy texts still say "vorgesehen".

@@ -116,6 +116,8 @@ async function fetchPaymentByCheckoutSessionId(
   admin: SupabaseClient,
   stripeCheckoutSessionId: string,
 ): Promise<PaymentRecord | null> {
+  // `stripe_checkout_session_id` is UNIQUE (migration 20260808140000), so
+  // `maybeSingle()` can never see more than one row here.
   const { data, error } = await admin
     .from("payments")
     .select(
@@ -144,6 +146,13 @@ async function fetchPaymentByPaymentIntentId(
       "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status",
     )
     .eq("stripe_payment_intent_id", stripePaymentIntentId)
+    // Unlike the session id, `stripe_payment_intent_id` has no unique
+    // constraint. A bare `maybeSingle()` would fail on every redelivery if
+    // two rows ever matched (issue #209), so take the newest one, with the id
+    // as tie-breaker.
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
     .maybeSingle();
 
   if (error) {
@@ -331,16 +340,69 @@ async function markOrderReceived(
   }
 }
 
+type PaymentFailureReason = "payment_failed" | "checkout_session_expired";
+
+/**
+ * Closes a still-`pending` payment of a cancelled order and writes the audit
+ * event. The `status = 'pending'` filter means a `paid` or
+ * `flagged_for_review` payment is never overwritten, whatever this handler
+ * read earlier. Throws on a failed write so the event stays reclaimable.
+ */
+async function closePendingPayment(
+  admin: SupabaseClient,
+  params: {
+    order: OrderRecord;
+    payment: PaymentRecord;
+    stripeEventId: string;
+    reason: PaymentFailureReason;
+  },
+): Promise<void> {
+  const { order, payment, stripeEventId, reason } = params;
+
+  const { error } = await admin
+    .from("payments")
+    .update({ status: reason === "checkout_session_expired" ? "cancelled" : "failed" })
+    .eq("id", payment.id)
+    .eq("status", "pending");
+
+  if (error) {
+    throw new Error(
+      `[payments-webhook] failed to close payment ${payment.id} of cancelled order ${order.id}: ${error.message}`,
+    );
+  }
+
+  await recordOrderAuditEvent(admin, {
+    tenantId: order.tenantId,
+    action: reason === "checkout_session_expired" ? "payment_session_expired" : "payment_failed",
+    targetType: "order",
+    targetId: order.id,
+    metadata: { stripeEventId },
+  });
+}
+
+/**
+ * Cancels the order, then closes its payment (issue #209). Both writes throw on
+ * failure, and a redelivery converges:
+ *
+ * - Cancellation insert failed: the order is still `awaiting_payment` (or has
+ *   moved on by itself), so the retry re-reads it and decides again.
+ * - Payment update failed: the order is already `cancelled`, so
+ *   `handleFailureForSettledOrder` closes the leftover `pending` payment.
+ *
+ * The order is deliberately cancelled first: closing the payment first would
+ * open a window in which a concurrent successful checkout marks the order
+ * `received` while its payment already reads `failed`.
+ */
 async function markOrderCancelledForPaymentFailure(
   admin: SupabaseClient,
   params: {
     order: OrderRecord;
     payment: PaymentRecord;
     stripeEventId: string;
-    reason: "payment_failed" | "checkout_session_expired";
+    reason: PaymentFailureReason;
   },
 ): Promise<void> {
-  const { order, payment, stripeEventId, reason } = params;
+  const { order } = params;
 
   const { error: eventError } = await admin.from("order_status_events").insert({
     tenant_id: order.tenantId,
@@ -350,26 +412,36 @@ async function markOrderCancelledForPaymentFailure(
   });
 
   if (eventError) {
-    console.error(
-      "[payments-webhook] failed to record cancellation order_status_events for order",
-      order.id,
-      eventError,
+    throw new Error(
+      `[payments-webhook] failed to record cancellation of order ${order.id}: ${eventError.message}`,
     );
+  }
+
+  await closePendingPayment(admin, params);
+}
+
+/** Entry point of both failure events once the tenant identity is verified. */
+async function handlePaymentFailure(
+  admin: SupabaseClient,
+  params: {
+    order: OrderRecord;
+    payment: PaymentRecord;
+    stripeEventId: string;
+    reason: PaymentFailureReason;
+  },
+): Promise<void> {
+  if (params.order.status === "awaiting_payment") {
+    await markOrderCancelledForPaymentFailure(admin, params);
     return;
   }
 
-  await admin
-    .from("payments")
-    .update({ status: reason === "checkout_session_expired" ? "cancelled" : "failed" })
-    .eq("id", payment.id);
+  // Redelivery after a partial failure (or an order cancelled by the timeout
+  // sweep): the payment is still open although the order is cancelled.
+  if (params.order.status === "cancelled" && params.payment.status === "pending") {
+    await closePendingPayment(admin, params);
+  }
 
-  await recordOrderAuditEvent(admin, {
-    tenantId: order.tenantId,
-    action: reason === "checkout_session_expired" ? "payment_session_expired" : "payment_failed",
-    targetType: "order",
-    targetId: order.id,
-    metadata: { stripeEventId },
-  });
+  // Anything else is stale (e.g. the order was paid in the meantime).
 }
 
 async function handleCheckoutSessionCompleted(
@@ -527,14 +599,7 @@ async function handleCheckoutSessionExpired(
     return;
   }
 
-  if (order.status !== "awaiting_payment") {
-    // A session can only expire before it was ever paid -- if the order has
-    // already moved on (e.g. an earlier session for the same order already
-    // succeeded, or it was already cancelled), this expiry is stale.
-    return;
-  }
-
-  await markOrderCancelledForPaymentFailure(admin, {
+  await handlePaymentFailure(admin, {
     order,
     payment,
     stripeEventId: event.id,
@@ -578,11 +643,7 @@ async function handlePaymentIntentPaymentFailed(
     return;
   }
 
-  if (order.status !== "awaiting_payment") {
-    return;
-  }
-
-  await markOrderCancelledForPaymentFailure(admin, {
+  await handlePaymentFailure(admin, {
     order,
     payment,
     stripeEventId: event.id,
