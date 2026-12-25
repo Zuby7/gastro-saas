@@ -18,7 +18,7 @@ const SKIP_DIRS = new Set([
   "coverage",
   "worktrees",
 ]);
-const TEXT_EXT = /\.(ts|tsx|md|mdx|json|sql|css|yml|yaml|html|txt|mjs|cjs|jsonc)$/;
+const TEXT_EXT = /\.(ts|tsx|md|mdx|json|sql|css|yml|yaml|html|txt|mjs|cjs|jsonc|sh|toml)$/;
 const SKIP_FILES = new Set(["pnpm-lock.yaml"]);
 
 function walk(dir: string, out: string[]): void {

@@ -162,5 +162,6 @@ Summary of what `main` contains versus what is known to be applied on the hosted
 2. pg_cron schedule from `20260906170000_schedule_analytics_attempt_purge.sql` (#164, issue still open with `status:blocked-on-external`). Treated as **still pending**, not verified: check `select jobname, schedule from cron.job;`. Prerequisite order: `IP_HASH_SECRET` Worker secret, deploy, then the SQL.
 3. Any migration between `20260820090000` and the latest that is missing on the hosted project: compare the repo's `supabase/migrations` list with `supabase_migrations.schema_migrations` (the table can be read in the SQL Editor, not via REST).
 4. PR #201 (Mollie): its migration `20260910090000` sorts before `20261121090000` and must be renamed to a later timestamp before merge; its Worker secrets and the ADR-0004 setup are applied only after that PR is merged and deployed.
+5. `20261122090000_rate_limit_cart_scope.sql` (#210). Order against the app deploy does not matter: until it is applied the new-cart limit fails open (logged) and carts keep working.
 
 **Still open operationally:** CD pipeline for the Worker, Sentry (#89), migration-drift check in `/release-check`, Accounts v2 evaluation, `CLOUDFLARE_API_TOKEN` rotation, static CSP still contains `unsafe-inline` (nonce follow-up, see [code-health.md](../development/code-health.md)).
