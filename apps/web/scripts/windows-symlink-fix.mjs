@@ -8,11 +8,11 @@
  * does not exist yet are therefore created as directory links; every other
  * call keeps Node's own behaviour. Linux and macOS ignore the type.
  *
- * Loaded by the `build:cf` script through `node --require`.
+ * Loaded by the `build:cf` script through `node --import`.
  */
-const fs = require("node:fs");
-const path = require("node:path");
-const { syncBuiltinESMExports } = require("node:module");
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import path from "node:path";
 
 if (process.platform === "win32") {
   const typeFor = (target, link, type) => {

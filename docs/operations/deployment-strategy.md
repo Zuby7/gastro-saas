@@ -19,7 +19,7 @@ This entry replaces the version details in the older sections below.
 
 - `next` 16.5.3, `@opennextjs/cloudflare` 1.21, `wrangler` 4.177. **Building and deploying needs Node 22.19 or newer** (required by `wrangler`); older versions fail in `undici` with `Cannot read properties of undefined (reading 'bind')`.
 - `getMiddlewareManifest()` still uses a raw `require()` in 16.5.3, so the patch was carried over unchanged as `patches/next@16.5.3.patch`. Whether the new adapter works without it was not tested. Re-create it on every `next` update.
-- `build:cf` preloads `apps/web/scripts/windows-symlink-fix.cjs`. OpenNext 1.21 otherwise creates broken directory symlinks on Windows (`Cannot read directory ...: Access is denied`). It does nothing on Linux and macOS.
+- `build:cf` preloads `apps/web/scripts/windows-symlink-fix.mjs`. OpenNext 1.21 otherwise creates broken directory symlinks on Windows (`Cannot read directory ...: Access is denied`). It does nothing on Linux and macOS.
 - `pnpm-workspace.yaml` sets minimum versions for transitive packages with known advisories. Two high advisories stay open: `unzipper` (used by the streaming reader of `exceljs`, which this app does not call) and `parse5` (`jsdom`, tests only).
 - Local check of the Worker build: run `pnpm exec wrangler dev --env-file <file>` in `apps/web`. `preview:cf` alone does not provide `SUPABASE_SERVICE_ROLE_KEY`, and pages that need it answer 500.
 
