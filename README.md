@@ -33,7 +33,7 @@ TypeScript (strict), Next.js 16 (App Router) + React 19, Tailwind 4, PostgreSQL 
 | `packages/ui`       | Shared design-token based components                                                         |
 | `packages/config`   | Shared Prettier / tsconfig base                                                              |
 | `supabase`          | `config.toml`, `migrations/` (schema + RLS + RPCs), `seed.sql` (demo tenant), `seed-assets/` |
-| `patches`           | `pnpm patch` for `next@16.2.12` (Cloudflare middleware-manifest fix)                         |
+| `patches`           | `pnpm patch` for `next@16.5.3` (Cloudflare middleware-manifest fix)                          |
 | `docs`              | All product, architecture, security, operations and decision docs (index: `docs/README.md`)  |
 | `.github/workflows` | `ci.yml` (format, lint, typecheck, unit, build, secret scan), `migration-check.yml`          |
 | `.claude`           | Claude Code operating model: subagents, rules, skills, hooks                                 |
