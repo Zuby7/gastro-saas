@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { hashInvitationToken } from "@/lib/invitations/tokens";
+import { sha256Hex } from "@/lib/security/opaque-token";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export interface AcceptInvitationFormState {
@@ -27,13 +27,20 @@ export async function acceptInvitationAction(
   }
 
   const { error } = await supabase.rpc("accept_invitation", {
-    p_token_hash: hashInvitationToken(token),
+    p_token_hash: sha256Hex(token),
   });
 
   if (error) {
     const message = error.message.toLowerCase();
     if (message.includes("expired")) {
       return { error: "Diese Einladung ist abgelaufen." };
+    }
+    // Must be checked before the generic "already" branch below.
+    if (message.includes("already belongs to a tenant")) {
+      return {
+        error:
+          "Dieses Konto gehört bereits zu einem Restaurant. Bitte melden Sie sich mit einer anderen E-Mail-Adresse an.",
+      };
     }
     if (message.includes("already")) {
       return { error: "Diese Einladung wurde bereits verwendet." };

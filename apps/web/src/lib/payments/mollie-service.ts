@@ -63,6 +63,7 @@ export async function createMolliePaymentForOrder(
     // Returning here is never proof of payment -- the status page only
     // reflects the webhook-verified order status.
     redirectUrl: `${orderStatusUrl}?checkout=success`,
+    cancelUrl: `${orderStatusUrl}?checkout=cancelled`,
     webhookUrl: `${origin}/api/webhooks/mollie`,
     orderId: order.orderId,
     tenantId: input.tenantId,

@@ -113,7 +113,7 @@ describe("updateDishBasicsAction", () => {
     fd.set("dishId", "dish-1");
     fd.set("name", "Margherita");
     fd.set("description", "");
-    fd.set("priceCents", "900");
+    fd.set("priceEuro", "9,00");
 
     const { updateDishBasicsAction } = await import("./actions");
     const result = await updateDishBasicsAction({}, fd);
@@ -143,7 +143,7 @@ describe("createVariantAction", () => {
     const fd = new FormData();
     fd.set("dishId", "dish-1");
     fd.set("name", "Groß");
-    fd.set("priceCents", "1200");
+    fd.set("priceEuro", "12,50");
 
     const { createVariantAction } = await import("./actions");
     const result = await createVariantAction({}, fd);
@@ -152,8 +152,68 @@ describe("createVariantAction", () => {
     expect(insertedRow).toMatchObject({
       tenant_id: "tenant-1",
       dish_id: "dish-1",
-      price_cents: 1200,
+      price_cents: 1250,
     });
+  });
+});
+
+describe("createVariantAction price validation", () => {
+  it.each(["", "abc", "-1", "12,505"])(
+    "rejects the invalid euro price %j with a priceEuro field error",
+    async (price) => {
+      allowPermission();
+      const fd = new FormData();
+      fd.set("dishId", "dish-1");
+      fd.set("name", "Groß");
+      fd.set("priceEuro", price);
+
+      const { createVariantAction } = await import("./actions");
+      const result = await createVariantAction({}, fd);
+
+      expect(result.fieldErrors?.priceEuro).toBeDefined();
+      expect(fromMock).not.toHaveBeenCalledWith("dish_variants");
+    },
+  );
+});
+
+describe("createOptionAction surcharge", () => {
+  const GROUP_ID = "22222222-2222-4222-8222-222222222222";
+
+  async function run(delta: string) {
+    allowPermission();
+    let insertedRow: Record<string, unknown> | undefined;
+    fromMock.mockImplementation((table: string) => {
+      if (table === "tenant_memberships") return membershipTable();
+      if (table === "options") {
+        return {
+          insert: async (row: Record<string, unknown>) => {
+            insertedRow = row;
+            return { error: null };
+          },
+        };
+      }
+      throw new Error(`unexpected table: ${table}`);
+    });
+    const fd = new FormData();
+    fd.set("dishId", "dish-1");
+    fd.set("optionGroupId", GROUP_ID);
+    fd.set("name", "Extra Käse");
+    fd.set("priceDeltaEuro", delta);
+    const { createOptionAction } = await import("./actions");
+    const result = await createOptionAction({}, fd);
+    return { result, insertedRow };
+  }
+
+  it("converts the euro surcharge to integer cents, empty means zero", async () => {
+    expect((await run("1,50")).insertedRow).toMatchObject({ price_delta_cents: 150 });
+    expect((await run("")).insertedRow).toMatchObject({ price_delta_cents: 0 });
+    expect((await run("-0,50")).insertedRow).toMatchObject({ price_delta_cents: -50 });
+  });
+
+  it("returns a field error for an unparseable surcharge", async () => {
+    const { result, insertedRow } = await run("1,505");
+    expect(result.fieldErrors?.priceDeltaEuro).toBeDefined();
+    expect(insertedRow).toBeUndefined();
   });
 });
 
@@ -285,6 +345,20 @@ describe("uploadDishImageAction", () => {
     const result = await uploadDishImageAction({}, fd);
 
     expect(result.error).toMatch(/Alt-Text/);
+    expect(storageUploadMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects an over-long alt text before any permission check or storage access (issue #204)", async () => {
+    allowPermission();
+    const fd = new FormData();
+    fd.set("dishId", "dish-1");
+    fd.set("altText", "a".repeat(251));
+    fd.set("file", fakeFile("dish.jpg", "image/jpeg", makeValidJpegBytes()));
+
+    const { uploadDishImageAction } = await import("./actions");
+    const result = await uploadDishImageAction({}, fd);
+
+    expect(result.error).toMatch(/Alt-Text darf höchstens 250 Zeichen/);
     expect(storageUploadMock).not.toHaveBeenCalled();
   });
 
@@ -540,6 +614,7 @@ describe("setDishAvailabilityAction", () => {
 
   it("calls set_dish_availability with the parsed availability fields and records an audit event", async () => {
     let auditRow: Record<string, unknown> | undefined;
+    let auditArgs: Record<string, unknown> | undefined;
     fromMock.mockImplementation((table: string) => {
       if (table === "tenant_memberships") return membershipTable();
       if (table === "audit_logs") {
@@ -563,6 +638,10 @@ describe("setDishAvailabilityAction", () => {
         });
         return { data: null, error: null };
       }
+      if (fn === "record_audit_event") {
+        auditArgs = args;
+        return { data: null, error: null };
+      }
       throw new Error(`unexpected rpc: ${fn}`);
     });
 
@@ -575,12 +654,14 @@ describe("setDishAvailabilityAction", () => {
     const result = await setDishAvailabilityAction({}, fd);
 
     expect(result.success).toBeDefined();
-    expect(auditRow).toMatchObject({
-      tenant_id: "tenant-1",
-      action: "dish.marked_sold_out",
-      target_type: "dish",
-      target_id: "dish-1",
+    // Audit rows are written through record_audit_event() (issue #205).
+    expect(auditArgs).toMatchObject({
+      p_tenant_id: "tenant-1",
+      p_action: "dish.marked_sold_out",
+      p_target_type: "dish",
+      p_target_id: "dish-1",
     });
+    expect(auditRow).toBeUndefined();
   });
 
   it("returns an error when set_dish_availability fails", async () => {

@@ -24,7 +24,7 @@ The code was written against docs.mollie.com but has **not yet been run against 
 2. Local: put `MOLLIE_CLIENT_ID`, `MOLLIE_CLIENT_SECRET`, `MOLLIE_TOKEN_KEY` in `apps/web/.env.local`. Deployed: `wrangler secret put` for each.
 3. Leave `MOLLIE_LIVE_ALLOWED` unset (test mode).
 4. Mollie must reach `<NEXT_PUBLIC_APP_URL>/api/webhooks/mollie` from the internet (the payment's `webhookUrl`). Locally use a tunnel.
-5. Apply the migration `20260910090000_mollie_connect_paypal.sql`.
+5. Apply the migration `20261227090000_mollie_connect_paypal.sql`.
 
 ## 3. Restaurant steps (also in the onboarding guide)
 
@@ -46,6 +46,8 @@ The code was written against docs.mollie.com but has **not yet been run against 
 - OAuth scopes (`payments.read/write`, `refunds.read/write`, `profiles.read`, `organizations.read`) are sufficient and accepted.
 - `GET /v2/profiles/me`, `GET /v2/organizations/me` and `GET /v2/methods?profileId=...&testmode=true` work with the OAuth token; the PayPal detection uses the methods list.
 - `POST /v2/payments` with `profileId`, `testmode: true`, `method: ["paypal"]` and the `Idempotency-Key` header.
+- `POST /v2/payments` accepts `cancelUrl`, and the CSP `form-action` list (`*.mollie.com`, `www.paypal.com`) covers the real checkout redirect chain, also with JavaScript disabled and with the PayPal sandbox.
+- "Erneut bezahlen" on the order page reopens the same open Mollie checkout and never creates a second payment.
 - The token revoke call used on disconnect (`DELETE /oauth2/tokens`) works; failure is non-fatal.
 - Mollie refund ids start with `re_` (they are stored in `refunds.stripe_refund_id`, which checks `^re_`).
 

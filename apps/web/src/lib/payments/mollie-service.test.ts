@@ -78,6 +78,7 @@ describe("createMolliePaymentForOrder", () => {
       amountCents: 1234,
       description: "Bestellung 11111111",
       redirectUrl: "https://app.example/r/demo/orders/guest-token?checkout=success",
+      cancelUrl: "https://app.example/r/demo/orders/guest-token?checkout=cancelled",
       webhookUrl: "https://app.example/api/webhooks/mollie",
       orderId: input.orderId,
       tenantId: "tenant-1",

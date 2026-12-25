@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatPrice } from "@/lib/public-menu/format";
-import { getPublicMenu } from "@/lib/public-menu/fetch";
+import { loadCartViewForDisplay } from "@/lib/cart/display";
 import { resolveTenantIdBySlug } from "@/lib/cart/service";
+import { isMollieConfigured } from "@/lib/mollie/client";
 import { isTenantPaypalAvailable } from "@/lib/mollie/tokens";
+import { getPublicTenantName } from "@/lib/public-menu/fetch";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { loadCartViewForDisplay } from "../cart/actions";
 import { CheckoutForm } from "./checkout-form";
 
 interface CheckoutPageProps {
@@ -14,26 +15,30 @@ interface CheckoutPageProps {
 
 export default async function CheckoutPage({ params }: CheckoutPageProps) {
   const { slug } = await params;
-  const menu = await getPublicMenu(slug);
+  const [tenantName, cart] = await Promise.all([
+    getPublicTenantName(slug),
+    loadCartViewForDisplay(slug),
+  ]);
 
-  if (!menu) {
+  if (!tenantName) {
     notFound();
   }
 
-  const cart = await loadCartViewForDisplay(slug);
   const checkoutReady = Boolean(cart?.checkoutReady);
 
   // Issue #195: offer PayPal only when the server sees a connected Mollie
   // account with PayPal enabled. This only controls what is rendered; the
   // checkout action re-validates the choice server-side.
   let paypalAvailable = false;
-  try {
-    const tenantId = await resolveTenantIdBySlug(slug);
-    paypalAvailable = tenantId
-      ? await isTenantPaypalAvailable(createSupabaseAdminClient(), tenantId)
-      : false;
-  } catch {
-    paypalAvailable = false;
+  if (isMollieConfigured()) {
+    try {
+      const tenantId = await resolveTenantIdBySlug(slug);
+      paypalAvailable = tenantId
+        ? await isTenantPaypalAvailable(createSupabaseAdminClient(), tenantId)
+        : false;
+    } catch {
+      paypalAvailable = false;
+    }
   }
 
   return (
@@ -46,7 +51,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight text-white">Kasse</h1>
-            <p className="mt-1 text-sm text-white/80">{menu.tenant.name}</p>
+            <p className="mt-1 text-sm text-white/80">{tenantName}</p>
           </div>
           <Link
             href={`/r/${slug}/cart`}
@@ -75,6 +80,32 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               represent the customer's order.
             */}
             <div className="ticket-edge rounded-t-lg border border-b-0 border-neutral-300 bg-surface px-4 pt-3 shadow-sm">
+              {/* Items come from the server-recalculated cart view loaded above;
+                  nothing here is client-supplied. */}
+              <h2 className="sr-only">Ihre Bestellung</h2>
+              <ul className="mb-3 flex flex-col gap-2 border-b border-neutral-200 pb-3">
+                {cart.items.map((line) => (
+                  <li
+                    key={line.cartItemId}
+                    className="flex items-start justify-between gap-3 text-sm"
+                  >
+                    <div className="min-w-0 break-words">
+                      <p className="font-medium text-foreground">
+                        {line.quantity}× {line.dishName}
+                        {line.variantName ? ` (${line.variantName})` : ""}
+                      </p>
+                      {line.selections.length > 0 ? (
+                        <p className="mt-0.5 text-foreground-secondary">
+                          {line.selections.map((selection) => selection.name).join(", ")}
+                        </p>
+                      ) : null}
+                    </div>
+                    <p className="shrink-0 text-foreground">
+                      {formatPrice(line.lineTotalCents, cart.currency)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
               <div className="flex items-center justify-between">
                 <span className="font-medium text-foreground">Gesamtsumme</span>
                 <span className="font-display text-xl font-semibold text-accent-foreground">

@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "./crypto";
-import { MollieApiError, refreshMollieAccessToken, type MollieTokenResponse } from "./client";
+import {
+  MollieApiError,
+  isMollieConfigured,
+  refreshMollieAccessToken,
+  type MollieTokenResponse,
+} from "./client";
 
 /**
  * Persistence of encrypted Mollie tokens (service-role client only -- the
@@ -56,7 +61,7 @@ export async function getMollieAccessForTenant(
   admin: SupabaseClient,
   tenantId: string,
 ): Promise<MollieAccess> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("tenant_mollie_accounts")
     .select(
       "mollie_profile_id, access_token_ciphertext, access_token_iv, refresh_token_ciphertext, refresh_token_iv, token_expires_at, status",
@@ -64,6 +69,10 @@ export async function getMollieAccessForTenant(
     .eq("tenant_id", tenantId)
     .maybeSingle<TokenRow>();
 
+  // A failed lookup is not "not connected": throw so callers can retry.
+  if (error) {
+    throw new Error("Failed to read the Mollie connection.");
+  }
   if (!data || data.status !== "connected") {
     throw new MollieNotConnectedError();
   }
@@ -117,6 +126,9 @@ export async function isTenantPaypalAvailable(
   admin: SupabaseClient,
   tenantId: string,
 ): Promise<boolean> {
+  if (!isMollieConfigured()) {
+    return false;
+  }
   const { data } = await admin
     .from("tenant_mollie_accounts")
     .select("status, paypal_enabled")

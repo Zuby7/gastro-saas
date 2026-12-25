@@ -62,7 +62,7 @@ export function MollieCard({
   const statusText = !connected
     ? "Nicht verbunden"
     : needsReauth
-      ? "Verbindung abgelaufen -- bitte neu verbinden"
+      ? "Verbindung abgelaufen, bitte neu verbinden"
       : paypalEnabled
         ? "Verbunden, PayPal aktiv"
         : "Verbunden, PayPal noch nicht aktiviert";
