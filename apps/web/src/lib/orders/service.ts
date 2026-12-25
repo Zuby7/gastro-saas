@@ -106,6 +106,9 @@ export async function getOrderStatusByToken(
     p_guest_access_token_hash: guestAccessTokenHash,
   });
 
+  if (error) {
+    console.error("[orders] order status lookup failed", error.code);
+  }
   if (error || !data) {
     return null;
   }

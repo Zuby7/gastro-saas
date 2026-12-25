@@ -12,6 +12,11 @@ export function createOrderAccessToken(): string {
   return createOpaqueToken();
 }
 
+/** Shape of a token from {@link createOrderAccessToken}: 32 bytes as base64url. */
+export function isOrderAccessTokenShape(value: string): boolean {
+  return /^[A-Za-z0-9_-]{43}$/.test(value);
+}
+
 /** SHA-256 hex digest, the only form of the order access token that reaches Postgres. */
 export function hashOrderAccessToken(token: string): string {
   return sha256Hex(token);
