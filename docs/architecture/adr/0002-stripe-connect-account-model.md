@@ -1,6 +1,6 @@
 # ADR-0002: Stripe Connect Account Type and Charge Type
 
-- Status: Accepted
+- Status: Accepted; superseded by [ADR-0005](0005-stripe-direct-charges.md) for newly connected restaurants once issue #238 is implemented
 - Date: 2026-08-01
 
 ## Context
