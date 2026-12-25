@@ -32,17 +32,17 @@ Hinweis: Die Tickets #211 bis #225 wurden am 2026-11-22 nachträglich für berei
 
 Hinweis: #164 (Code gemergt in PR #169) bleibt offen, bis das pg_cron-SQL manuell in der gehosteten DB ausgeführt wurde (`status:blocked-on-external`). Project-Board-Status (Workflow Status) ist noch nicht gesetzt, siehe Backlog-Bereinigung.
 
-Hinweis (Stand 2026-12-04): #193 ist abgeschlossen (Untersuchung beendet, Entscheidung: PayPal ueber Mollie, Umsetzung in #195). Die Bug-Hunt-Sammeltickets #227, #229, #232 und #235 sind gemergt und geschlossen (PRs #231, #230, #233, #236); sie haben keine Spiegeldatei, da sie vollstaendig im Git-Verlauf dokumentiert sind.
+Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83, #120, #121 und #123 als längst umgesetzt erkannt und mit Verweis auf den jeweiligen PR geschlossen (#133, #139, #129, #127, #136, #137, #138). #193 ist abgeschlossen: PayPal kommt über Mollie (#195). Die Sammeltickets #227, #229, #232 und #235 sind gemergt (PRs #231, #230, #233, #236) und haben keine Spiegeldatei. Neu ist #238 (Stripe Direct Charges, ADR-0005).
 
-## Offene Punkte (alle warten auf externe Aktion oder bewusst spaeter)
+## Offene Punkte
 
-| Ticket                                                   | Blockiert durch                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------- |
-| #164 pg_cron Purge                                       | SQL manuell in gehosteter DB ausfuehren                       |
-| #195, #200 PayPal/Mollie (PR #201)                       | Mollie-Account und OAuth-App, Worker-Secrets                  |
-| #209, #210 Webhook-Rest, Warenkorb-Rate-Limit            | Migration auf gehosteter DB, danach Umsetzung                 |
-| #35, #37, #89 Monitoring, Release-Check, Sentry          | Produktionsstart, Dienst-Anmeldung (kostenpflichtig moeglich) |
-| #39, #58, #59 Integrationen, Nacherfassung, Excel-Import | Post-MVP                                                      |
-| #67, #83, #120, #121, #123 Folgearbeiten                 | niedrige Prioritaet                                           |
+| Ticket                                    | Stand                                                   |
+| ----------------------------------------- | ------------------------------------------------------- |
+| #238 Stripe Direct Charges                | Entscheidung in ADR-0005, Umsetzung offen               |
+| #209, #210 Webhook-Rest, Warenkorb-Limit  | in Arbeit                                               |
+| #195, #200 PayPal/Mollie (PR #201)        | wartet auf Mollie-Account, OAuth-App und Worker-Secrets |
+| #164 pg_cron Purge                        | SQL muss in der gehosteten DB ausgeführt werden         |
+| #35, #37, #89 Monitoring, Release, Sentry | vor Produktionsstart, Dienst-Anmeldung nötig            |
+| #39 Fehlerbehandlung Integrationen        | nach dem MVP                                            |
 
-Zusaetzlich offen, aber ohne Ticket: Datenbank-Haertung (`20261121090000`) muss auf der gehosteten DB angewendet werden.
+Zusätzlich offen, ohne Ticket: Die Datenbank-Härtung (`20261121090000`) muss auf der gehosteten DB angewendet werden.
