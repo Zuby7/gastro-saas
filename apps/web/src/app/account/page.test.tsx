@@ -72,6 +72,43 @@ describe("AccountPage", () => {
   });
 
   it.each([
+    { mollie: [{ status: "connected", paypal_enabled: true }], paypal: true },
+    { mollie: [{ status: "connected", paypal_enabled: false }], paypal: false },
+    { mollie: [{ status: "needs_reauth", paypal_enabled: true }], paypal: false },
+  ])(
+    "does not claim guests cannot pay online while PayPal is active: %o",
+    async ({ mollie, paypal }) => {
+      vi.stubEnv("MOLLIE_CLIENT_ID", "app_test_id");
+      vi.stubEnv("MOLLIE_CLIENT_SECRET", "test_client_secret");
+      vi.stubEnv("MOLLIE_TOKEN_KEY", "test_token_key");
+      getUserMock.mockResolvedValueOnce({
+        data: { user: { id: "user-1", email: "o@example.com", user_metadata: {} } },
+      });
+      rpcMock.mockImplementation(async (name: string) => ({
+        data: name === "get_mollie_connection_status" ? mollie : true,
+        error: null,
+      }));
+      fromMock.mockImplementation((table: string) => {
+        if (table === "tenant_memberships") {
+          return membershipQueryChain({
+            data: { tenant_id: "t1", role: "owner", tenants: { name: "Da Mario", slug: "m" } },
+          });
+        }
+        return membershipQueryChain({ data: table === "roles" ? [] : null });
+      });
+
+      const { default: AccountPage } = await import("./page");
+      const { unmount } = render(await AccountPage());
+
+      expect(Boolean(screen.queryByText(/noch nicht online bezahlen/))).toBe(!paypal);
+      expect(Boolean(screen.queryByText(/mit PayPal bezahlen/))).toBe(paypal);
+      unmount();
+      vi.unstubAllEnvs();
+      rpcMock.mockReset();
+    },
+  );
+
+  it.each([
     { canConnect: true, account: null, shown: true },
     { canConnect: true, account: { charges_enabled: false }, shown: true },
     { canConnect: true, account: { charges_enabled: true }, shown: false },

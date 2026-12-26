@@ -56,20 +56,25 @@ vi.mock("@/lib/supabase/admin", () => ({
         return { error: null };
       },
       update: (payload: Record<string, unknown>) => {
-        const onlyIfNull: string[] = [];
+        const filters: Array<() => boolean> = [];
         const chain = {
-          eq: () => chain,
-          is: (column: string) => {
-            onlyIfNull.push(column);
+          eq: (column: string, value: unknown) => {
+            if (column !== "tenant_id") filters.push(() => row![column] === value);
             return chain;
           },
-          then: (resolve: (value: { error: unknown }) => void) => {
+          is: (column: string) => {
+            filters.push(() => row![column] === null);
+            return chain;
+          },
+          select: () => chain,
+          then: (resolve: (value: { data: unknown; error: unknown }) => void) => {
             if (payload.stripe_account_id && failNextAccountWrite) {
               failNextAccountWrite = false;
-              return resolve({ error: { message: "db down" } });
+              return resolve({ data: null, error: { message: "db down" } });
             }
-            if (onlyIfNull.every((column) => row![column] === null)) Object.assign(row!, payload);
-            resolve({ error: null });
+            const matched = filters.every((matches) => matches());
+            if (matched) Object.assign(row!, payload);
+            resolve({ data: matched ? [{ ...row }] : [], error: null });
           },
         };
         return chain;
@@ -176,6 +181,55 @@ describe("startStripeOnboardingAction -- prefill and reconnect (issue #254)", ()
       expect.anything(),
       expect.objectContaining({ action: "payment_account.reconnect_started" }),
     );
+  });
+
+  it("keeps the id another attempt stored while Stripe was creating the account", async () => {
+    createAccountMock.mockImplementation(async () => {
+      row!.stripe_account_id = "acct_first";
+      return { id: "acct_second" };
+    });
+
+    await expect(connect()).rejects.toThrow(redirected);
+
+    expect(row!.stripe_account_id).toBe("acct_first");
+    expect(createLinkMock.mock.calls[0]![1].accountId).toBe("acct_first");
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it("does not record an account after a reset changed the generation", async () => {
+    createAccountMock.mockImplementation(async () => {
+      row!.connection_generation = 1;
+      return { id: "acct_stale" };
+    });
+
+    expect((await connect()).error).toContain("versuchen Sie es erneut");
+
+    expect(row!.stripe_account_id).toBeNull();
+    expect(createLinkMock).not.toHaveBeenCalled();
+  });
+
+  it("creates a direct account after resetting a destination account", async () => {
+    row = {
+      stripe_account_id: "acct_old",
+      disconnected_at: "2026-12-27T10:00:00Z",
+      connection_generation: 0,
+      account_request: null,
+      charge_model: "destination",
+    };
+    adminRpcMock.mockImplementation(async () => {
+      Object.assign(row!, {
+        stripe_account_id: null,
+        disconnected_at: null,
+        connection_generation: 1,
+        charge_model: "direct",
+      });
+      return { data: true, error: null };
+    });
+
+    await expect(connect()).rejects.toThrow(redirected);
+
+    expect(createAccountMock.mock.calls[0]![1].chargeModel).toBe("direct");
+    expect(keys()).toEqual(["stripe-direct-account:tenant-1:g1"]);
   });
 
   it("never resets or creates without payments.connect", async () => {

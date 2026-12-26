@@ -57,7 +57,9 @@ Both routes verify the signature against the raw body and deduplicate by event i
 
 **Express versus custom test account for the demo tenant.** Express accounts cannot be pre-filled via the API, so completing hosted onboarding is manual. The hosted demo tenant (`trattoria-da-mario`) instead points at a fully enabled Stripe **custom** test account created for testing. Do not switch existing accounts in place. Apply the migration and enable Connect payment events before new onboarding. Check direct sessions and refunds in the restaurant dashboard, legacy sessions and refunds on the platform. Both endpoints reject live events. Hosted `payment_accounts` rows must not contain fake ids (see Forbidden).
 
-**Reconnect (#252).** After `account.application.deauthorized` the payments page offers **Stripe wieder verbinden**. `reset_disconnected_connect_account()` (service role only) clears the old account and increments `connection_generation`; a new account is created. Payments keep their original account id. Refunds for them are done in the restaurant's own Stripe dashboard (the order page says so) and are not recorded here.
+**Reconnect (#252).** After `account.application.deauthorized` the payments page offers **Stripe wieder verbinden**. `reset_disconnected_connect_account()` (service role only) clears the old account and increments `connection_generation`; a new account is created. The new account always uses direct charges (#258), also if the old one used destination charges; a connected account never changes its model. Payments keep their original account id and charge model. Earlier **direct** payments are refunded in the restaurant's own Stripe dashboard (the order page says so) and are not recorded here. Earlier **destination** payments live on the platform account and are still refunded from the order page.
+
+**Rejected or paused accounts (#258).** None of these states offers an onboarding button; all show **Stand aktualisieren**. `disabled_reason` `rejected.*` or `listed` shows "Von Stripe abgelehnt oder pausiert" with a link to Stripe support; the restaurant has to contact Stripe. `platform_paused` and `rejected.platform_*` were set by the platform itself: the page refers the restaurant to the operator of this application and shows no Stripe support link. `platform_paused` is lifted by the platform in its Stripe Dashboard.
 
 ## 6. Test cards
 
@@ -95,3 +97,17 @@ If step 3 never completes, see [troubleshooting.md](troubleshooting.md) (wrong w
 ## A restaurant disconnected Stripe while a guest was paying
 
 The platform cannot expire or look up Checkout Sessions of a disconnected account. A guest with an already open payment page may still pay until the session expires (about 31 minutes), and the order can end up cancelled here. Ask the restaurant to check its Stripe Dashboard for payments from that window and to refund them there.
+
+## A payment on the old account arrives after the reconnect
+
+A late `checkout.session.completed` for a payment taken on the old account is never booked against the new account:
+
+| Situation when the event arrives                                                     | Result                                                                               |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| New account recorded, payment `pending`, `failed` or `cancelled`                     | Payment `flagged_for_review`, audit entry `payment_webhook_tenant_mismatch_flagged`  |
+| No new account yet, direct payment                                                   | Same as above                                                                        |
+| No new account yet, destination payment, order cancelled                             | Payment `flagged_for_review`, audit entry `payment_after_order_cancelled_flagged`    |
+| No new account yet, destination payment, order still awaiting                        | Normal confirmation: the charge is on the platform account and belongs to this order |
+| `checkout.session.expired` of the old account (mismatch as above), payment `pending` | Flagged although nothing was paid; there is nothing to refund                        |
+
+The order list shows a flagged payment as "Zu prüfen". Direct-charge events of a deauthorized account usually stop arriving, so also check the old Stripe dashboard (see above). For a flagged payment: check in Stripe whether money was actually taken (restaurant dashboard for direct, platform dashboard for destination payments), then refund it there or hand over the order. Do not edit `payments.status` by hand.

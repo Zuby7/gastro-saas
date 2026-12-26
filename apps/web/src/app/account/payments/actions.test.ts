@@ -39,6 +39,15 @@ vi.mock("@/lib/stripe/connect", () => ({
   createOnboardingAccountLink: (...args: unknown[]) => createOnboardingAccountLinkMock(...args),
 }));
 
+/** Phase 3: `.update().eq().is().eq().select()`, only an empty, same-generation row. */
+function accountIdWrite(run: () => { error: unknown }) {
+  const select = async () => {
+    const { error } = run();
+    return { data: error ? null : [{ stripe_account_id: "acct_new" }], error };
+  };
+  return { eq: () => ({ is: () => ({ eq: () => ({ select }) }) }) };
+}
+
 /** The write-once `account_request` snapshot: `.update().eq().is().is()`. */
 const snapshotWrite = {
   eq: () => ({ is: () => ({ is: async () => ({ error: null }) }) }),
@@ -121,9 +130,7 @@ describe("startStripeOnboardingAction", () => {
           update: (payload: Record<string, unknown>) => {
             if (payload.account_request) return snapshotWrite;
             updatedPayload = payload;
-            return {
-              eq: async () => ({ error: null }),
-            };
+            return accountIdWrite(() => ({ error: null }));
           },
         };
       }
@@ -210,15 +217,10 @@ describe("startStripeOnboardingAction", () => {
           update: (payload: Record<string, unknown>) =>
             payload.account_request
               ? snapshotWrite
-              : {
-                  eq: async () => {
-                    updateCallCount += 1;
-                    if (updateShouldFail) {
-                      return { error: { message: "simulated DB failure" } };
-                    }
-                    return { error: null };
-                  },
-                },
+              : accountIdWrite(() => {
+                  updateCallCount += 1;
+                  return { error: updateShouldFail ? { message: "simulated DB failure" } : null };
+                }),
         };
       }
       throw new Error(`unexpected admin table ${table}`);
@@ -303,7 +305,7 @@ describe("startStripeOnboardingAction", () => {
           update: (payload: Record<string, unknown>) => {
             if (payload.account_request) return snapshotWrite;
             adminUpdateCallCount += 1;
-            return { eq: async () => ({ error: null }) };
+            return accountIdWrite(() => ({ error: null }));
           },
         };
       }

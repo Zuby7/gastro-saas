@@ -7,6 +7,9 @@ const PROGRESS_LABEL: Record<ConnectProgress, string> = {
   disconnected: "Verbindung getrennt",
   details_missing: "Angaben fehlen",
   checking: "Wird von Stripe geprüft",
+  blocked: "Von Stripe abgelehnt oder pausiert",
+  paused_by_platform: "Pausiert",
+  rejected_by_platform: "Abgelehnt",
   active: "Aktiv",
 };
 
@@ -14,6 +17,13 @@ const RETURN_MESSAGES: Partial<Record<ConnectProgress, string>> = {
   details_missing: "Es fehlen noch Angaben. Sie können bei Stripe dort weitermachen.",
   checking: "Danke. Stripe prüft Ihre Angaben noch.",
   active: "Geschafft. Ihre Gäste können jetzt online bezahlen (Testmodus).",
+};
+
+const PLATFORM_MESSAGES: Partial<Record<ConnectProgress, string>> = {
+  paused_by_platform:
+    "Dieses Konto ist pausiert. Bitte wenden Sie sich an den Betreiber dieser Anwendung.",
+  rejected_by_platform:
+    "Dieses Konto wurde abgelehnt. Bitte wenden Sie sich an den Betreiber dieser Anwendung.",
 };
 
 const BUTTON_LABEL: Partial<Record<ConnectProgress, string>> = {
@@ -48,6 +58,13 @@ export function StripeSetupCard({
       ? "https://dashboard.stripe.com/"
       : "https://connect.stripe.com/express_login";
 
+  // A plain link: prefetching this route would already query Stripe.
+  const refreshLink = (
+    <a href="/account/payments/return" className="font-medium text-link-foreground underline">
+      Stand aktualisieren
+    </a>
+  );
+
   return (
     <section
       aria-labelledby="online-payments-heading"
@@ -75,8 +92,10 @@ export function StripeSetupCard({
       {progress === "disconnected" ? (
         <p className="text-sm text-foreground">
           Die Verbindung zu Ihrem bisherigen Stripe-Konto wurde getrennt. Beim Wiederverbinden wird
-          ein neues Konto für diese Anwendung angelegt. Frühere Zahlungen erstatten Sie direkt in
-          Ihrem bisherigen Stripe-Dashboard.
+          ein neues Konto für diese Anwendung angelegt.{" "}
+          {chargeModel === "direct"
+            ? "Zahlungen, die über das getrennte Konto liefen, erstatten Sie direkt in Ihrem bisherigen Stripe-Dashboard."
+            : "Frühere Zahlungen erstatten Sie weiterhin hier in der jeweiligen Bestellung."}
         </p>
       ) : null}
 
@@ -87,7 +106,8 @@ export function StripeSetupCard({
             und Ihre Zustimmung zu den Bedingungen ein. Halten Sie IBAN und Ausweis bereit. Wenn Sie
             schon ein Stripe-Konto haben, können Sie sich mit diesem Login anmelden.
           </p>
-          {chargeModel === "direct" ? (
+          {/* A reconnect always creates a direct account (ADR-0005). */}
+          {chargeModel === "direct" || progress === "disconnected" ? (
             <p className="text-sm text-foreground">
               Die Gebühren für Zahlungen berechnet Stripe direkt Ihrem Restaurant.
             </p>
@@ -96,13 +116,32 @@ export function StripeSetupCard({
       ) : null}
 
       {progress === "checking" ? (
-        <p className="text-sm text-foreground">
-          Sie müssen gerade nichts tun.{" "}
-          {/* A plain link: prefetching this route would already query Stripe. */}
-          <a href="/account/payments/return" className="font-medium text-link-foreground underline">
-            Stand aktualisieren
+        <p className="text-sm text-foreground">Sie müssen gerade nichts tun. {refreshLink}</p>
+      ) : null}
+
+      {progress === "blocked" ? (
+        <>
+          <p className="text-sm text-foreground">
+            Stripe hat dieses Konto abgelehnt oder pausiert. Weitere Angaben helfen hier nicht.
+            Bitte wenden Sie sich an den Stripe-Support.
+          </p>
+          <a
+            href="https://support.stripe.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="self-start font-medium text-link-foreground underline"
+          >
+            Stripe-Support öffnen (neuer Tab)
           </a>
-        </p>
+        </>
+      ) : null}
+
+      {PLATFORM_MESSAGES[progress] ? (
+        <p className="text-sm text-foreground">{PLATFORM_MESSAGES[progress]}</p>
+      ) : null}
+
+      {progress === "blocked" || PLATFORM_MESSAGES[progress] ? (
+        <p className="text-sm text-foreground">{refreshLink}</p>
       ) : null}
 
       {progress === "active" ? (

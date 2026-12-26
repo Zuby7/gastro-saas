@@ -205,6 +205,42 @@ describe("PaymentsPage", () => {
     expect(html).toContain("<button>Stripe wieder verbinden</button>");
   });
 
+  it("words refunds of earlier payments by the old account's charge model", async () => {
+    const disconnected = { ...open, disconnected_at: "2026-12-27T10:00:00Z" };
+    setup({ account: { ...disconnected, charge_model: "destination" } });
+    const legacy = await render();
+    expect(legacy).toContain("weiterhin hier in der jeweiligen Bestellung");
+    expect(legacy).not.toContain("bisherigen Stripe-Dashboard");
+    // The account created by the reconnect is a direct one.
+    expect(legacy).toContain("berechnet Stripe direkt Ihrem Restaurant");
+
+    setup({ account: disconnected });
+    expect(await render()).toContain("bisherigen Stripe-Dashboard");
+  });
+
+  it("sends a rejected account to Stripe support instead of back to the form", async () => {
+    setup({ account: { ...open, requirements_summary: "disabled_reason=rejected.fraud" } });
+    const html = await render();
+    expect(html).toContain("abgelehnt oder pausiert");
+    expect(html).toContain('href="https://support.stripe.com/"');
+    expect(html).not.toContain("Weiter bei Stripe");
+    expect(html).toContain('href="/account/payments/return"');
+    expect(html).not.toContain("<button>");
+  });
+
+  it.each([
+    ["platform_paused", "Dieses Konto ist pausiert."],
+    ["rejected.platform_terms_of_service", "Dieses Konto wurde abgelehnt."],
+  ])("refers %s to the operator, not to Stripe support", async (reason, text) => {
+    setup({ account: { ...open, requirements_summary: `disabled_reason=${reason}` } });
+    const html = await render();
+    expect(html).toContain(text);
+    expect(html).toContain("an den Betreiber dieser Anwendung");
+    expect(html).toContain('href="/account/payments/return"');
+    expect(html).not.toContain("support.stripe.com");
+    expect(html).not.toContain("<button>");
+  });
+
   it("hides the button for a member without payments.connect (read-only)", async () => {
     setup({ denied: ["payments.connect"], account: null });
     const html = await render();
