@@ -86,3 +86,7 @@ If step 3 never completes, see [troubleshooting.md](troubleshooting.md) (wrong w
 
 - Stuck refunds: [refund-reconciliation.md](refund-reconciliation.md).
 - Live-mode switch is a separate, explicitly approved project; it also needs a decision on MFA for Owner/Manager ([assumptions.md](../decisions/assumptions.md)) and dispute handling (ADR-0002).
+
+## A restaurant disconnected Stripe while a guest was paying
+
+The platform cannot expire or look up Checkout Sessions of a disconnected account. A guest with an already open payment page may still pay until the session expires (about 31 minutes), and the order can end up cancelled here. Ask the restaurant to check its Stripe Dashboard for payments from that window and to refund them there.

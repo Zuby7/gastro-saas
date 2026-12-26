@@ -4,6 +4,7 @@ import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
 import { MollieNotConnectedError, getMollieAccessForTenant } from "@/lib/mollie/tokens";
 import {
   closePendingPayment,
+  flagConfirmedPaymentForSettledOrder,
   type OrderRecord,
   flagPaymentForReview,
   markOrderCancelledForPaymentFailure,
@@ -208,12 +209,12 @@ export async function handleMolliePaymentWebhook(
 
   if (mollie.status === "paid") {
     if (order.status !== "awaiting_payment") {
-      if (order.status === "cancelled") {
-        await flagPaymentForReview(admin, payment, "payment_after_order_cancelled_flagged", {
-          ...auditBase,
-          orderStatus: order.status,
-        });
-      }
+      await flagConfirmedPaymentForSettledOrder(admin, {
+        order,
+        payment,
+        stripePaymentIntentId: null,
+        auditMetadata: auditBase,
+      });
       return;
     }
 

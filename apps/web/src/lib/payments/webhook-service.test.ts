@@ -109,18 +109,31 @@ function makeAdmin() {
           }),
           update: (payload: unknown) => {
             paymentUpdates.push(payload);
-            const filters: Array<[string, unknown]> = [];
+            const filters: Array<[string, unknown[]]> = [];
             const query = {
               eq: (column: string, value: unknown) => {
-                filters.push([column, value]);
+                filters.push([column, [value]]);
                 return query;
               },
+              in: (column: string, values: unknown[]) => {
+                filters.push([column, values]);
+                return query;
+              },
+              is: (column: string, value: unknown) => {
+                filters.push([column, [value]]);
+                return query;
+              },
+              select: () => query,
               then: (resolve: (result: unknown) => unknown) => {
                 const payment = state.payment as unknown as Record<string, unknown> | null;
-                if (payment && filters.every(([column, value]) => payment[column] === value)) {
-                  Object.assign(payment, mapUpdatePayload(payload));
-                }
-                return Promise.resolve({ error: null }).then(resolve);
+                const matches =
+                  payment !== null &&
+                  filters.every(([column, values]) => values.includes(payment[column]));
+                if (matches) Object.assign(payment, mapUpdatePayload(payload));
+                return Promise.resolve({
+                  data: matches ? [{ id: payment.id }] : [],
+                  error: null,
+                }).then(resolve);
               },
             };
             return query;
@@ -407,6 +420,7 @@ describe("handleStripePaymentWebhookEvent -- tenant/connected-account mismatch",
 describe("handleStripePaymentWebhookEvent -- out-of-order / stale events", () => {
   it("ignores a delayed success event for an order that has already moved on to a non-cancelled status", async () => {
     state.order!.status = "received";
+    state.payment!.status = "paid";
 
     const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
     const admin = makeAdmin();
@@ -415,7 +429,8 @@ describe("handleStripePaymentWebhookEvent -- out-of-order / stale events", () =>
 
     expect(orderStatusEventInserts).toHaveLength(0);
     expect(state.order?.status).toBe("received");
-    expect(state.payment?.status).toBe("pending");
+    expect(state.payment?.status).toBe("paid");
+    expect(recordOrderAuditEventMock).not.toHaveBeenCalled();
   });
 
   it("issue #88: never silently ignores a paid session for an order the awaiting-payment sweep already cancelled -- flags it for review instead", async () => {

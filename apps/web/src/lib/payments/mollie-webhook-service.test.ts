@@ -33,6 +33,10 @@ interface State {
   payment: Record<string, unknown> | null;
   order: Record<string, unknown> | null;
   rpcResult: boolean;
+  /** Order/payment status another process committed before a declined RPC. */
+  movedOn?: { order: string; payment?: string };
+  /** The row is already `paid` in the database although we read `pending`. */
+  settledConcurrently?: boolean;
   paymentError?: { message: string } | null;
   orderError?: { message: string } | null;
 }
@@ -60,15 +64,21 @@ function fakeAdmin(): SupabaseClient {
           }),
           update: (values: Record<string, unknown>) => {
             paymentUpdates.push(values);
-            // Supports `.eq(id)` alone and `.eq(id).eq("status", "pending")`.
-            const done = {
-              error: null,
-              eq: async (column: string, value: unknown) => {
-                statusFilters.push([column, value]);
-                return { error: null };
+            const query = {
+              eq: (column: string, value: unknown) => {
+                if (column !== "id") statusFilters.push([column, value]);
+                return query;
               },
+              in: (column: string, values: unknown) => {
+                statusFilters.push([column, values]);
+                return query;
+              },
+              select: async () => ({
+                data: state.settledConcurrently ? [] : [{ id: "pay-1" }],
+                error: null,
+              }),
             };
-            return { eq: () => done };
+            return query;
           },
         };
       }
@@ -93,6 +103,10 @@ function fakeAdmin(): SupabaseClient {
     },
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
+      if (state.movedOn) {
+        state.order!.status = state.movedOn.order;
+        state.payment!.status = state.movedOn.payment ?? state.payment!.status;
+      }
       return { data: state.rpcResult, error: null };
     },
   } as unknown as SupabaseClient;
@@ -197,9 +211,13 @@ describe("handleMolliePaymentWebhook", () => {
 
   it("is idempotent when the order already moved on (race): no second paid transition", async () => {
     state.order!.status = "received";
+    // Settled by this payment: a concurrent delivery committed after our read,
+    // so the status filter of the flag update matches no row.
+    state.settledConcurrently = true;
     await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
     expect(rpcCalls).toHaveLength(0);
-    expect(paymentUpdates).toHaveLength(0);
+    expect(statusFilters).toEqual([["status", ["pending", "failed", "cancelled"]]]);
+    expect(flaggedActions()).toEqual([]);
   });
 
   it("acknowledges unknown payment ids silently without calling Mollie", async () => {
@@ -372,9 +390,27 @@ describe("handleMolliePaymentWebhook", () => {
     );
   });
 
-  it("does not confirm when the RPC declines (order status moved on)", async () => {
+  it("flags the payment when the order was cancelled while it was being confirmed", async () => {
     state.rpcResult = false;
+    state.movedOn = { order: "cancelled" };
     await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
-    expect(flaggedActions()).not.toContain("payment_confirmed");
+    expect(paymentUpdates).toEqual([{ status: "flagged_for_review" }]);
+    expect(flaggedActions()).toEqual(["payment_after_order_cancelled_flagged"]);
+    expect(auditMock.mock.calls[0]![1]).toMatchObject({
+      metadata: { provider: "mollie", molliePaymentId: "tr_abc123" },
+    });
+  });
+
+  it("flags the payment when another payment settled the order meanwhile", async () => {
+    state.rpcResult = false;
+    state.movedOn = { order: "received" };
+    await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
+    expect(flaggedActions()).toEqual(["payment_for_settled_order_flagged"]);
+  });
+
+  it("throws (Mollie retries) when the RPC declines although the order still awaits payment", async () => {
+    state.rpcResult = false;
+    await expect(handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123")).rejects.toThrow(/declined/);
+    expect(paymentUpdates).toHaveLength(0);
   });
 });
