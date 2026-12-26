@@ -14,21 +14,45 @@ vi.mock("./client", async (importOriginal) => {
   return { ...actual, refreshMollieAccessToken: (...args: unknown[]) => refreshMock(...args) };
 });
 
+/**
+ * One row, with real conditional-update semantics: an update only applies when
+ * every `eq` filter matches.
+ */
 function fakeAdmin(row: Record<string, unknown> | null) {
+  const state: { row: Record<string, unknown> | null } = {
+    row: row && { tenant_id: "tenant-1", ...row },
+  };
   const updates: Record<string, unknown>[] = [];
   const admin = {
     from: (table: string) => {
       expect(table).toBe("tenant_mollie_accounts");
       return {
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }),
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: state.row && { ...state.row } }) }),
+        }),
         update: (values: Record<string, unknown>) => {
-          updates.push(values);
-          return { eq: async () => ({ error: null }) };
+          const filters: Array<[string, unknown]> = [];
+          const chain = {
+            eq: (column: string, value: unknown) => {
+              filters.push([column, value]);
+              return chain;
+            },
+            select: async () => {
+              const matches =
+                state.row !== null &&
+                filters.every(([column, value]) => state.row![column] === value);
+              if (!matches) return { data: [], error: null };
+              updates.push(values);
+              state.row = { ...state.row!, ...values };
+              return { data: [{ tenant_id: "tenant-1" }], error: null };
+            },
+          };
+          return chain;
         },
       };
     },
   };
-  return { admin: admin as unknown as SupabaseClient, updates };
+  return { admin: admin as unknown as SupabaseClient, updates, state };
 }
 
 describe("mollie token storage", () => {
@@ -79,6 +103,7 @@ describe("mollie token storage", () => {
     expect(JSON.stringify(updates[0])).not.toContain("access-2");
     expect(JSON.stringify(updates[0])).not.toContain("refresh-2");
     expect(updates[0]).toHaveProperty("access_token_ciphertext");
+    expect(updates[0]).toHaveProperty("status", "connected");
   });
 
   it.each([
@@ -171,5 +196,42 @@ describe("mollie token storage", () => {
         "t",
       ),
     ).toBe(true);
+  });
+
+  async function winnerTokens() {
+    return buildEncryptedTokenColumns("tenant-1", {
+      accessToken: "access-winner",
+      refreshToken: "refresh-winner",
+      expiresInSeconds: 3600,
+    });
+  }
+
+  it("uses the winner's tokens instead of overwriting them after a lost refresh race", async () => {
+    const { admin, updates, state } = fakeAdmin(await rowFor(-10));
+    const winner = await winnerTokens();
+    refreshMock.mockImplementation(async () => {
+      state.row = { ...state.row!, ...winner };
+      return { accessToken: "access-late", refreshToken: "refresh-late", expiresInSeconds: 3600 };
+    });
+
+    await expect(getMollieAccessForTenant(admin, "tenant-1")).resolves.toMatchObject({
+      accessToken: "access-winner",
+    });
+    expect(updates).toHaveLength(0);
+  });
+
+  it("never flips needs_reauth when the rejected token was already rotated", async () => {
+    const { admin, updates, state } = fakeAdmin(await rowFor(-10));
+    const winner = await winnerTokens();
+    refreshMock.mockImplementation(async () => {
+      state.row = { ...state.row!, ...winner };
+      throw new MollieApiError("used", 400, "invalid_grant");
+    });
+
+    await expect(getMollieAccessForTenant(admin, "tenant-1")).resolves.toMatchObject({
+      accessToken: "access-winner",
+    });
+    expect(updates).toHaveLength(0);
+    expect(state.row!.status).toBe("connected");
   });
 });

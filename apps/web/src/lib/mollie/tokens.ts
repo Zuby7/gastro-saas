@@ -51,16 +51,11 @@ export interface MollieAccess {
   profileId: string | null;
 }
 
-/**
- * Returns a valid access token for the tenant, refreshing (and persisting the
- * rotated tokens) when it expires within a minute. Throws
- * `MollieNotConnectedError` when there is no usable connection. A refresh
- * rejected by Mollie (4xx) flips the row to `needs_reauth`.
- */
-export async function getMollieAccessForTenant(
-  admin: SupabaseClient,
-  tenantId: string,
-): Promise<MollieAccess> {
+/** How long a rejected refresh waits for a concurrent winner to persist. */
+export const REFRESH_RACE_GRACE_MS = 750;
+const MAX_REFRESH_ATTEMPTS = 3;
+
+async function readTokenRow(admin: SupabaseClient, tenantId: string): Promise<TokenRow> {
   const { data, error } = await admin
     .from("tenant_mollie_accounts")
     .select(
@@ -77,6 +72,26 @@ export async function getMollieAccessForTenant(
   if (!data || data.status !== "connected") {
     throw new MollieNotConnectedError();
   }
+  return data;
+}
+
+/**
+ * Returns a valid access token for the tenant, refreshing (and persisting the
+ * rotated tokens) when it expires within a minute. Throws
+ * `MollieNotConnectedError` when there is no usable connection. A refresh
+ * rejected by Mollie (4xx) flips the row to `needs_reauth`.
+ *
+ * Concurrent requests may refresh at the same time and Mollie rotates the
+ * refresh token, so both writes only apply while the row still holds the
+ * refresh token ciphertext that was read. Losing that race means using the
+ * winner's tokens, never disconnecting.
+ */
+export async function getMollieAccessForTenant(
+  admin: SupabaseClient,
+  tenantId: string,
+  attempt = 1,
+): Promise<MollieAccess> {
+  const data = await readTokenRow(admin, tenantId);
 
   const expiresAtMs = Date.parse(data.token_expires_at);
   if (Number.isFinite(expiresAtMs) && expiresAtMs - Date.now() > REFRESH_SKEW_MS) {
@@ -92,31 +107,54 @@ export async function getMollieAccessForTenant(
     refreshAad(tenantId),
   );
 
+  const retry = () => {
+    if (attempt >= MAX_REFRESH_ATTEMPTS) {
+      throw new Error("Mollie tokens kept changing during refresh.");
+    }
+    return getMollieAccessForTenant(admin, tenantId, attempt + 1);
+  };
+
   let refreshed: MollieTokenResponse;
   try {
     refreshed = await refreshMollieAccessToken(refreshToken);
   } catch (error) {
     // Only an explicit credential rejection (invalid_grant / 401) flips the
     // row; 429, 5xx and network failures are transient and just propagate.
-    if (error instanceof MollieApiError && error.isAuthRejection) {
-      await admin
-        .from("tenant_mollie_accounts")
-        .update({ status: "needs_reauth" })
-        .eq("tenant_id", tenantId);
-      throw new MollieNotConnectedError();
+    if (!(error instanceof MollieApiError && error.isAuthRejection)) {
+      throw error;
     }
-    throw error;
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_RACE_GRACE_MS));
+    const current = await readTokenRow(admin, tenantId);
+    if (current.refresh_token_ciphertext !== data.refresh_token_ciphertext) {
+      return retry();
+    }
+    const { data: flagged, error: flagError } = await admin
+      .from("tenant_mollie_accounts")
+      .update({ status: "needs_reauth" })
+      .eq("tenant_id", tenantId)
+      .eq("refresh_token_ciphertext", data.refresh_token_ciphertext)
+      .select("tenant_id");
+    if (!flagError && !flagged?.length) {
+      return retry();
+    }
+    throw new MollieNotConnectedError();
   }
 
   const columns = await buildEncryptedTokenColumns(tenantId, refreshed);
-  const { error: updateError } = await admin
+  const { data: saved, error: updateError } = await admin
     .from("tenant_mollie_accounts")
-    .update(columns)
-    .eq("tenant_id", tenantId);
+    // `connected` repairs a flag set by a concurrent loser of this rotation.
+    .update({ ...columns, status: "connected" })
+    .eq("tenant_id", tenantId)
+    .eq("refresh_token_ciphertext", data.refresh_token_ciphertext)
+    .select("tenant_id");
   if (updateError) {
     // The new tokens are already valid at Mollie; failing loudly (without
     // details) lets callers retry rather than silently losing a rotation.
     throw new Error("Failed to persist refreshed Mollie tokens.");
+  }
+  if (!saved?.length) {
+    return retry();
   }
 
   return { accessToken: refreshed.accessToken, profileId: data.mollie_profile_id };
