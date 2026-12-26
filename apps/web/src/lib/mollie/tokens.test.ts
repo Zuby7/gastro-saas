@@ -34,6 +34,8 @@ function fakeAdmin(row: Record<string, unknown> | null) {
 describe("mollie token storage", () => {
   beforeEach(() => {
     vi.stubEnv("MOLLIE_TOKEN_KEY", Buffer.alloc(32, 7).toString("base64"));
+    vi.stubEnv("MOLLIE_CLIENT_ID", "app_test_id");
+    vi.stubEnv("MOLLIE_CLIENT_SECRET", "test_client_secret");
     refreshMock.mockReset();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -137,6 +139,16 @@ describe("mollie token storage", () => {
   it("refuses tokens that were encrypted for another tenant", async () => {
     const { admin } = fakeAdmin(await rowFor(3600));
     await expect(getMollieAccessForTenant(admin, "tenant-2")).rejects.toThrow();
+  });
+
+  it("stays dormant without the Mollie configuration, even with a connected row", async () => {
+    vi.stubEnv("MOLLIE_CLIENT_ID", "");
+    expect(
+      await isTenantPaypalAvailable(
+        fakeAdmin({ status: "connected", paypal_enabled: true }).admin,
+        "t",
+      ),
+    ).toBe(false);
   });
 
   it("reports PayPal availability only for connected + enabled accounts", async () => {

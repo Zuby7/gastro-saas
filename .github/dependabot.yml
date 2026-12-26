@@ -1,0 +1,24 @@
+# Monthly, grouped updates to keep noise low. Every PR still passes the normal
+# CI gates and review; nothing is merged automatically.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    ignore:
+      # Pinned with a version-specific patch the Cloudflare Worker needs
+      # (pnpm-workspace.yaml, docs/operations/deployment-strategy.md).
+      # Check Next.js releases by hand and re-create the patch when updating.
+      - dependency-name: next
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

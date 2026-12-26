@@ -37,6 +37,7 @@ let state: State;
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const paymentUpdates: Array<Record<string, unknown>> = [];
 const statusEvents: Array<Record<string, unknown>> = [];
+const statusFilters: Array<[string, unknown]> = [];
 
 function fakeAdmin(): SupabaseClient {
   return {
@@ -55,7 +56,15 @@ function fakeAdmin(): SupabaseClient {
           }),
           update: (values: Record<string, unknown>) => {
             paymentUpdates.push(values);
-            return { eq: async () => ({ error: null }) };
+            // Supports `.eq(id)` alone and `.eq(id).eq("status", "pending")`.
+            const done = {
+              error: null,
+              eq: async (column: string, value: unknown) => {
+                statusFilters.push([column, value]);
+                return { error: null };
+              },
+            };
+            return { eq: () => done };
           },
         };
       }
@@ -123,6 +132,7 @@ beforeEach(() => {
   rpcCalls.length = 0;
   paymentUpdates.length = 0;
   statusEvents.length = 0;
+  statusFilters.length = 0;
   getMolliePaymentMock.mockReset().mockResolvedValue(molliePayment());
   getAccessMock.mockReset().mockResolvedValue({ accessToken: "tok", profileId: "pfl_1" });
   auditMock.mockReset();
@@ -260,6 +270,15 @@ describe("handleMolliePaymentWebhook", () => {
       expect(rpcCalls).toHaveLength(0);
     },
   );
+
+  it("closes a still pending payment when its order is already cancelled (redelivery, #209)", async () => {
+    state.order!.status = "cancelled";
+    getMolliePaymentMock.mockResolvedValue(molliePayment({ status: "expired" }));
+    await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
+    expect(statusEvents).toHaveLength(0);
+    expect(paymentUpdates).toEqual([{ status: "cancelled" }]);
+    expect(statusFilters).toEqual([["status", "pending"]]);
+  });
 
   it("flags a paid payment that arrives after the order was cancelled", async () => {
     state.order!.status = "cancelled";

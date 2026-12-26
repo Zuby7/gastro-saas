@@ -3,6 +3,7 @@ import { getMolliePayment, type MolliePayment } from "@/lib/mollie/client";
 import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
 import { MollieNotConnectedError, getMollieAccessForTenant } from "@/lib/mollie/tokens";
 import {
+  closePendingPayment,
   type OrderRecord,
   flagPaymentForReview,
   markOrderCancelledForPaymentFailure,
@@ -238,16 +239,20 @@ export async function handleMolliePaymentWebhook(
   }
 
   if (mollie.status === "failed" || mollie.status === "canceled" || mollie.status === "expired") {
-    if (order.status !== "awaiting_payment") {
-      return;
-    }
-    await markOrderCancelledForPaymentFailure(admin, {
+    const failure = {
       order,
       payment,
       stripeEventId: `mollie:${molliePaymentId}`,
       reason: mollie.status === "expired" ? "checkout_session_expired" : "payment_failed",
       auditMetadata: { ...auditBase, mollieStatus: mollie.status },
-    });
+    } as const;
+    if (order.status === "awaiting_payment") {
+      await markOrderCancelledForPaymentFailure(admin, failure);
+    } else if (order.status === "cancelled") {
+      // Order cancelled earlier (partial failure or timeout sweep), payment
+      // still open: close it, same rule as the Stripe webhook (issue #209).
+      await closePendingPayment(admin, failure);
+    }
     return;
   }
 

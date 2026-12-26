@@ -1,4 +1,6 @@
 import type Stripe from "stripe";
+import { getMolliePayment, requireMollieCheckoutUrl } from "@/lib/mollie/client";
+import { getMollieAccessForTenant } from "@/lib/mollie/tokens";
 import { createStripeClient } from "@/lib/stripe/client";
 import { stripeScope, type StripeChargeScope } from "@/lib/stripe/charge-model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -279,9 +281,30 @@ export async function createCheckoutSessionForOrder(
 type ResumeCheckoutResult =
   { kind: "open"; checkoutUrl: string } | { kind: "complete" } | { kind: "expired" };
 
+/** Mollie counterpart of the reuse-only rule: read the recorded payment, never create one. */
+async function resumeMolliePayment(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  tenantId: string,
+  molliePaymentId: string,
+): Promise<ResumeCheckoutResult> {
+  const { accessToken } = await getMollieAccessForTenant(admin, tenantId);
+  const payment = await getMolliePayment(accessToken, molliePaymentId);
+
+  if (payment.mode !== "test") {
+    throw new Error("Refusing to resume a Mollie payment outside test mode.");
+  }
+  if (payment.status === "open" && payment.checkoutUrl) {
+    return { kind: "open", checkoutUrl: requireMollieCheckoutUrl(payment.checkoutUrl) };
+  }
+  if (["paid", "authorized", "pending"].includes(payment.status)) {
+    return { kind: "complete" };
+  }
+  return { kind: "expired" };
+}
+
 /**
  * "Erneut bezahlen": REUSE ONLY. Looks up the order's latest Stripe Checkout
- * Session and never creates a second one (a duplicate session could be paid
+ * Session (or Mollie payment, issue #195) and never creates a second one (a duplicate session could be paid
  * twice). `open` -> the Stripe URL to redirect to; `complete` -> payment is
  * being confirmed by the webhook (no redirect); `expired` (or no session was
  * ever recorded) -> the guest has to order again. If Stripe cannot be
@@ -301,16 +324,28 @@ export async function resumeCheckoutSessionForOrder(
   const admin = createSupabaseAdminClient();
   const { data: payments, error } = await admin
     .from("payments")
-    .select("stripe_checkout_session_id, stripe_account_id, charge_model, created_at")
+    .select(
+      "provider, mollie_payment_id, stripe_checkout_session_id, stripe_account_id, charge_model, created_at",
+    )
     .eq("order_id", input.orderId)
     .eq("tenant_id", input.tenantId)
     .order("created_at", { ascending: false })
     .returns<
-      Array<StripeChargeScope & { stripe_checkout_session_id: string; created_at: string }>
+      Array<
+        StripeChargeScope & {
+          provider?: "stripe" | "mollie";
+          mollie_payment_id?: string | null;
+          stripe_checkout_session_id: string | null;
+          created_at: string;
+        }
+      >
     >();
 
   if (error) throw new Error("Cannot look up the checkout session.");
   const latest = payments?.[0];
+  if (latest?.provider === "mollie" && latest.mollie_payment_id) {
+    return resumeMolliePayment(admin, input.tenantId, latest.mollie_payment_id);
+  }
   if (!latest?.stripe_checkout_session_id) {
     return { kind: "expired" };
   }

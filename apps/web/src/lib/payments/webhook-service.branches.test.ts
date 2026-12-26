@@ -84,17 +84,36 @@ function makeAdmin() {
           };
         case "payments":
           return {
-            select: () => ({
-              eq: () => ({
+            select: () => {
+              const query = {
+                eq: () => query,
+                order: () => query,
+                limit: () => query,
                 maybeSingle: async () =>
                   scenario.lookupErrors.payments
                     ? { data: null, error: scenario.lookupErrors.payments }
                     : { data: scenario.payment, error: null },
-              }),
-            }),
-            update: (payload: unknown) => {
+              };
+              return query;
+            },
+            update: (payload: Record<string, unknown>) => {
               paymentUpdates.push(payload);
-              return { eq: async () => ({ error: scenario.paymentUpdateError }) };
+              const filters: Record<string, unknown> = {};
+              const query = {
+                eq: (column: string, value: unknown) => {
+                  filters[column] = value;
+                  return query;
+                },
+                then: (resolve: (result: unknown) => unknown) => {
+                  const payment = scenario.payment;
+                  const matches =
+                    payment !== null &&
+                    Object.entries(filters).every(([column, value]) => payment[column] === value);
+                  if (!scenario.paymentUpdateError && matches) Object.assign(payment, payload);
+                  return Promise.resolve({ error: scenario.paymentUpdateError }).then(resolve);
+                },
+              };
+              return query;
             },
           };
         case "payment_accounts":
@@ -117,6 +136,9 @@ function makeAdmin() {
           return {
             insert: async (payload: unknown) => {
               eventInserts.push(payload);
+              if (!scenario.eventInsertError && scenario.order) {
+                scenario.order.status = (payload as { to_status: string }).to_status;
+              }
               return { error: scenario.eventInsertError };
             },
           };
@@ -355,9 +377,9 @@ describe("checkout.session.expired", () => {
     expect(auditActions()).toEqual(["payment_webhook_tenant_mismatch_flagged"]);
   });
 
-  it("does not record an audit event or payment update when the cancellation insert fails", async () => {
+  it("throws, with no payment update or audit event, when the cancellation insert fails", async () => {
     scenario.eventInsertError = { message: "check_violation" };
-    await expect(handle(expired())).resolves.toBeUndefined();
+    await expect(handle(expired())).rejects.toThrow("failed to record cancellation");
     expect(eventInserts).toHaveLength(1);
     expect(paymentUpdates).toHaveLength(0);
     expect(recordOrderAuditEventMock).not.toHaveBeenCalled();
@@ -365,6 +387,7 @@ describe("checkout.session.expired", () => {
 
   it("is idempotent for an order that is already cancelled", async () => {
     scenario.order!.status = "cancelled";
+    scenario.payment!.status = "cancelled";
     await handle(expired());
     expect(eventInserts).toHaveLength(0);
     expect(paymentUpdates).toHaveLength(0);
@@ -403,11 +426,63 @@ describe("payment_intent.payment_failed -- guards", () => {
     expect(paymentUpdates).toHaveLength(0);
   });
 
-  it("logs and leaves the payment untouched when the cancellation insert fails", async () => {
+  it("throws and leaves the payment untouched when the cancellation insert fails", async () => {
     scenario.eventInsertError = { message: "check_violation" };
-    await handle(failed());
+    await expect(handle(failed())).rejects.toThrow("failed to record cancellation");
     expect(paymentUpdates).toHaveLength(0);
     expect(recordOrderAuditEventMock).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  { name: "checkout.session.expired", event: () => expired(), status: "cancelled" },
+  { name: "payment_intent.payment_failed", event: () => failed(), status: "failed" },
+])("$name -- partial failures converge on redelivery (issue #209)", ({ event, status }) => {
+  it("retries the whole cancellation after a failed insert", async () => {
+    scenario.eventInsertError = { message: "connection reset" };
+    await expect(handle(event())).rejects.toThrow("failed to record cancellation");
+
+    scenario.eventInsertError = null;
+    await handle(event());
+
+    expect(scenario.order!.status).toBe("cancelled");
+    expect(scenario.payment!.status).toBe(status);
+  });
+
+  it("closes the payment on redelivery after the payment update failed", async () => {
+    scenario.paymentUpdateError = { message: "connection reset" };
+    await expect(handle(event())).rejects.toThrow("failed to close payment");
+    expect(scenario.order!.status).toBe("cancelled");
+    expect(scenario.payment!.status).toBe("pending");
+    expect(recordOrderAuditEventMock).not.toHaveBeenCalled();
+
+    scenario.paymentUpdateError = null;
+    await handle(event());
+
+    expect(scenario.payment!.status).toBe(status);
+    expect(eventInserts).toHaveLength(1);
+    expect(recordOrderAuditEventMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["paid", "flagged_for_review"])(
+    "never overwrites a %s payment of a cancelled order",
+    async (settled) => {
+      scenario.order!.status = "cancelled";
+      scenario.payment!.status = settled;
+
+      await handle(event());
+
+      expect(paymentUpdates).toHaveLength(0);
+      expect(scenario.payment!.status).toBe(settled);
+    },
+  );
+
+  it("does not downgrade a payment that turned paid after it was read", async () => {
+    scenario.payment!.status = "paid";
+
+    await handle(event());
+
+    expect(scenario.payment!.status).toBe("paid");
   });
 });
 

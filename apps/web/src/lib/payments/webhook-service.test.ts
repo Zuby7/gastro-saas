@@ -90,26 +90,40 @@ function makeAdmin() {
       if (table === "payments") {
         return {
           select: () => ({
-            eq: (column: string, value: string) => ({
-              maybeSingle: async () => {
-                if (!state.payment) return { data: null, error: null };
-                const match =
-                  (column === "stripe_checkout_session_id" &&
-                    state.payment.stripe_checkout_session_id === value) ||
-                  (column === "stripe_payment_intent_id" &&
-                    state.payment.stripe_payment_intent_id === value);
-                return match ? { data: state.payment, error: null } : { data: null, error: null };
-              },
-            }),
+            eq: (column: string, value: string) => {
+              const query = {
+                order: () => query,
+                limit: () => query,
+                maybeSingle: async () => {
+                  if (!state.payment) return { data: null, error: null };
+                  const match =
+                    (column === "stripe_checkout_session_id" &&
+                      state.payment.stripe_checkout_session_id === value) ||
+                    (column === "stripe_payment_intent_id" &&
+                      state.payment.stripe_payment_intent_id === value);
+                  return match ? { data: state.payment, error: null } : { data: null, error: null };
+                },
+              };
+              return query;
+            },
           }),
           update: (payload: unknown) => {
             paymentUpdates.push(payload);
-            return {
-              eq: async () => {
-                if (state.payment) Object.assign(state.payment, mapUpdatePayload(payload));
-                return { error: null };
+            const filters: Array<[string, unknown]> = [];
+            const query = {
+              eq: (column: string, value: unknown) => {
+                filters.push([column, value]);
+                return query;
+              },
+              then: (resolve: (result: unknown) => unknown) => {
+                const payment = state.payment as unknown as Record<string, unknown> | null;
+                if (payment && filters.every(([column, value]) => payment[column] === value)) {
+                  Object.assign(payment, mapUpdatePayload(payload));
+                }
+                return Promise.resolve({ error: null }).then(resolve);
               },
             };
+            return query;
           },
         };
       }

@@ -24,7 +24,8 @@ The code was written against docs.mollie.com but has **not yet been run against 
 2. Local: put `MOLLIE_CLIENT_ID`, `MOLLIE_CLIENT_SECRET`, `MOLLIE_TOKEN_KEY` in `apps/web/.env.local`. Deployed: `wrangler secret put` for each.
 3. Never use live data (test mode).
 4. Mollie must reach `<NEXT_PUBLIC_APP_URL>/api/webhooks/mollie` from the internet (the payment's `webhookUrl`). Locally use a tunnel.
-5. Apply the migration `20261226100000_mollie_connect_paypal.sql`.
+5. Apply the migrations `20261226090000_stripe_direct_charges.sql` and `20261226100000_mollie_connect_paypal.sql`, in this order and **before** deploying the code: checkout, refund and retry read the new columns. The previous code keeps working on the migrated schema.
+6. Without all three secrets the integration stays dormant: no PayPal choice at checkout, no connect card.
 
 ## 3. Restaurant steps (also in the onboarding guide)
 

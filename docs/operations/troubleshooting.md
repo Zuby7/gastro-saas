@@ -26,8 +26,8 @@ Real problems hit while building and deploying this project, as symptom -> cause
 
 ### Every request returns 500: "Dynamic require of middleware-manifest.json is not supported"
 
-- **Cause**: `next@16.2.12` `getMiddlewareManifest()` uses a raw `require()`, unsupported in workerd (upstream opennextjs-cloudflare#1380).
-- **Fix**: the repo carries `patches/next@16.2.12.patch` (`pnpm patch`, listed in `pnpm-workspace.yaml`). Keep it when changing `next`; rebuild with `build:cf`. A bare `pnpm install` without the patch reintroduces the bug.
+- **Cause**: `next@16.5.3` `getMiddlewareManifest()` uses a raw `require()`, unsupported in workerd (upstream opennextjs-cloudflare#1380).
+- **Fix**: the repo carries `patches/next@16.5.3.patch` (`pnpm patch`, listed in `pnpm-workspace.yaml`). Keep it when changing `next`; rebuild with `build:cf`. A bare `pnpm install` without the patch reintroduces the bug.
 
 ### Stripe calls fail with "An error occurred with our connection to Stripe"
 
@@ -44,7 +44,7 @@ Real problems hit while building and deploying this project, as symptom -> cause
 ### Browser blocks a request or redirect (Content-Security-Policy)
 
 - **Symptom**: console shows "Refused to ... because it violates the following Content Security Policy directive", e.g. a redirect to Stripe after a form post, or an image/connection to a new host.
-- **Cause**: since #204 `apps/web/next.config.ts` sends a CSP. `form-action` allows only `'self'`, `checkout.stripe.com` and `connect.stripe.com`; `img-src`/`connect-src` allow `'self'` plus the Supabase origin derived from `NEXT_PUBLIC_SUPABASE_URL`.
+- **Cause**: since #204 `apps/web/next.config.ts` sends a CSP. `form-action` allows only `'self'`, `checkout.stripe.com`, `connect.stripe.com`, `www.mollie.com/checkout/` and `www.paypal.com`; `img-src`/`connect-src` allow `'self'` plus the Supabase origin derived from `NEXT_PUBLIC_SUPABASE_URL`.
 - **Fix**: add the new origin to the matching directive in `buildContentSecurityPolicy()`, nothing broader. Inline scripts/styles are still allowed (nonce CSP is a follow-up, see [code-health.md](../development/code-health.md)).
 
 ### Staff action fails with a missing function (`PGRST202` / `42883`) after deploying the 2026-11 code

@@ -441,5 +441,19 @@
     "labels": ["type:security", "area:ordering", "priority:medium", "risk:security"],
     "milestone": 15,
     "issue": 210
+  },
+  {
+    "file": "docs/tickets/54-epic14-stripe-direct-charges.md",
+    "title": "Stripe: Restaurant statt Plattform trägt Gebühren und Rückbuchungen (Direct Charges)",
+    "labels": ["type:feature", "area:payments", "risk:payment", "priority:high"],
+    "milestone": 14,
+    "issue": 238
+  },
+  {
+    "file": "docs/tickets/55-epic6-offene-bestellung-nach-zurueck-taste.md",
+    "title": "Zurück-Taste auf der Zahlungsseite: offene Bestellung ist nicht mehr auffindbar",
+    "labels": ["type:bug", "area:ordering", "priority:high"],
+    "milestone": 6,
+    "issue": 249
   }
 ]

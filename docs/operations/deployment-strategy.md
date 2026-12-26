@@ -13,6 +13,16 @@
 
 Cloudflare Workers via `@opennextjs/cloudflare` (see ADR-0001, `docs/platform/service-register.md`). The dated sections below are a chronological record: the "First deployment attempt" blocker and the "no migrations / no secrets yet" statements are superseded by the later sections (middleware patch, Stripe test-mode go-live). Current operational docs: `docs/operations/runbook-stripe-test-mode.md`, `docs/operations/troubleshooting.md`. Free `*.pages.dev`/`*.workers.dev` subdomain until a real domain is purchased (a deliberate later step, not part of this foundation pass).
 
+### Dependency update to Next.js 16.5.3 (2026-12-25, #241)
+
+This entry replaces the version details in the older sections below.
+
+- `next` 16.5.3, `@opennextjs/cloudflare` 1.21, `wrangler` 4.177. **Building and deploying needs Node 22.19 or newer** (required by `wrangler`); older versions fail in `undici` with `Cannot read properties of undefined (reading 'bind')`.
+- `getMiddlewareManifest()` still uses a raw `require()` in 16.5.3, so the patch was carried over unchanged as `patches/next@16.5.3.patch`. Whether the new adapter works without it was not tested. Re-create it on every `next` update.
+- `build:cf` preloads `apps/web/scripts/windows-symlink-fix.mjs`. OpenNext 1.21 otherwise creates broken directory symlinks on Windows (`Cannot read directory ...: Access is denied`). It does nothing on Linux and macOS.
+- `pnpm-workspace.yaml` sets minimum versions for transitive packages with known advisories. Two high advisories stay open: `unzipper` (used by the streaming reader of `exceljs`, which this app does not call) and `parse5` (`jsdom`, tests only).
+- Local check of the Worker build: run `pnpm exec wrangler dev --env-file <file>` in `apps/web`. `preview:cf` alone does not provide `SUPABASE_SERVICE_ROLE_KEY`, and pages that need it answer 500.
+
 ### Middleware-manifest 500 bug - fixed (2026-09-06)
 
 The blocker described in the "First deployment attempt" section below (`Dynamic require of "/.next/server/middleware-manifest.json" is not supported`, every request 500ing) is now fixed and the app is live. Root cause and fix, confirmed against upstream:
@@ -162,5 +172,6 @@ Summary of what `main` contains versus what is known to be applied on the hosted
 2. pg_cron schedule from `20260906170000_schedule_analytics_attempt_purge.sql` (#164, issue still open with `status:blocked-on-external`). Treated as **still pending**, not verified: check `select jobname, schedule from cron.job;`. Prerequisite order: `IP_HASH_SECRET` Worker secret, deploy, then the SQL.
 3. Any migration between `20260820090000` and the latest that is missing on the hosted project: compare the repo's `supabase/migrations` list with `supabase_migrations.schema_migrations` (the table can be read in the SQL Editor, not via REST).
 4. PR #201 (Mollie): its migration `20260910090000` sorts before `20261121090000` and must be renamed to a later timestamp before merge; its Worker secrets and the ADR-0004 setup are applied only after that PR is merged and deployed.
+5. `20261122090000_rate_limit_cart_scope.sql` (#210). Order against the app deploy does not matter: until it is applied the new-cart limit fails open (logged) and carts keep working.
 
 **Still open operationally:** CD pipeline for the Worker, Sentry (#89), migration-drift check in `/release-check`, Accounts v2 evaluation, `CLOUDFLARE_API_TOKEN` rotation, static CSP still contains `unsafe-inline` (nonce follow-up, see [code-health.md](../development/code-health.md)).

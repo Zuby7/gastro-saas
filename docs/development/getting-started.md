@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js >= 20 and pnpm 10 (`packageManager` in the root `package.json`). On Windows `pnpm` may not be on `PATH`: use `npx pnpm <command>` or `corepack enable`.
+- Node.js 22 and pnpm 10 (`packageManager` in the root `package.json`). Building and deploying the Cloudflare Worker needs Node 22.19 or newer. On Windows `pnpm` may not be on `PATH`: use `npx pnpm <command>` or `corepack enable`.
 - Docker (Desktop on Windows/macOS). The local Supabase stack (Postgres, Auth, Storage, Studio) runs in Docker; unit tests do not need it, but `db:*`, integration tests, e2e tests and the seeded demo tenant do.
 - Optional: Stripe CLI (to forward test webhooks locally), a Stripe test-mode account (see [runbook-stripe-test-mode.md](../operations/runbook-stripe-test-mode.md)).
 

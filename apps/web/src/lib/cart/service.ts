@@ -1,3 +1,6 @@
+import { getClientIp } from "@/lib/auth/client-ip";
+import { reserveAndCheckRateLimit } from "@/lib/auth/rate-limit";
+import { createSupabaseRateLimitStore } from "@/lib/auth/supabase-rate-limit-store";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readCartToken, writeCartTokenCookie } from "./cookie";
 import { createOpaqueToken, sha256Hex } from "@/lib/security/opaque-token";
@@ -24,6 +27,60 @@ export async function resolveTenantIdBySlug(tenantSlug: string): Promise<string 
   return data?.id ?? null;
 }
 
+// Issue #210: generous, because all guests on a restaurant's Wi-Fi share one IP.
+const NEW_CARTS_MAX_PER_IP = 60;
+const NEW_CARTS_WINDOW_SECONDS = 60 * 60;
+
+/**
+ * Whether a cart row already exists for this token. Asked in the database
+ * rather than inferred from the cookie, which a client can set to any value.
+ * A failed lookup counts as "exists": an existing cart must never be limited.
+ */
+async function cartExists(tenantId: string, cartTokenHash: string): Promise<boolean> {
+  const supabase = createSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("carts")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .eq("cart_token_hash", cartTokenHash)
+    .maybeSingle<{ id: string }>();
+
+  if (error) {
+    console.error("[cart] existing cart lookup failed", error);
+    return true;
+  }
+
+  return data !== null;
+}
+
+/**
+ * Per-IP limit on creating new guest carts. Every creation counts
+ * (`markSucceeded()` is never called). The store fails open, so carts keep
+ * working while the 'cart' scope migration is not applied yet.
+ */
+async function assertNewCartAllowed(): Promise<void> {
+  const ip = await getClientIp();
+  // Without a resolvable IP every visitor would share a single bucket.
+  if (ip === "unknown") {
+    return;
+  }
+
+  const store = createSupabaseRateLimitStore(createSupabaseAdminClient());
+  const { limited } = await reserveAndCheckRateLimit(store, {
+    scope: "cart",
+    ip,
+    // The table requires a non-empty value; this scope is keyed by IP only.
+    email: "new-cart",
+    maxAttempts: NEW_CARTS_MAX_PER_IP,
+    maxIpAttempts: NEW_CARTS_MAX_PER_IP,
+    windowSeconds: NEW_CARTS_WINDOW_SECONDS,
+  });
+
+  if (limited) {
+    throw new Error("Zu viele neue Warenkörbe. Bitte versuchen Sie es später erneut.");
+  }
+}
+
 interface GuestCartContext {
   tenantId: string;
   cartId: string;
@@ -37,7 +94,8 @@ interface GuestCartContext {
  * `docs/security/tenant-isolation.md` Layer 0. Shared by every guest cart
  * action (`apps/web/src/app/r/[slug]/cart/actions.ts`) and the checkout
  * action (`apps/web/src/app/r/[slug]/checkout/actions.ts`, ticket #21) so
- * both go through the exact same guest-identity resolution.
+ * both go through the exact same guest-identity resolution -- and, when no
+ * cart exists yet, the same per-IP creation limit (issue #210).
  */
 export async function resolveGuestCartContext(tenantSlug: string): Promise<GuestCartContext> {
   const tenantId = await resolveTenantIdBySlug(tenantSlug);
@@ -45,13 +103,18 @@ export async function resolveGuestCartContext(tenantSlug: string): Promise<Guest
     throw new Error("Restaurant nicht gefunden.");
   }
 
-  let token = await readCartToken(tenantSlug);
-  if (!token) {
-    token = createOpaqueToken();
+  const existingToken = await readCartToken(tenantSlug);
+  const token = existingToken ?? createOpaqueToken();
+  const tokenHash = sha256Hex(token);
+
+  if (!existingToken || !(await cartExists(tenantId, tokenHash))) {
+    await assertNewCartAllowed();
+  }
+  if (!existingToken) {
     await writeCartTokenCookie(tenantSlug, token);
   }
 
-  const cartId = await getOrCreateCartId(tenantId, sha256Hex(token));
+  const cartId = await getOrCreateCartId(tenantId, tokenHash);
   return { tenantId, cartId };
 }
 

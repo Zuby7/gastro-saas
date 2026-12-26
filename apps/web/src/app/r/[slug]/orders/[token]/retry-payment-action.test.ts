@@ -29,6 +29,14 @@ vi.mock("@/lib/orders/service", () => ({
 vi.mock("@/lib/orders/token", () => ({
   hashOrderAccessToken: (token: string) => `hashed-${token}`,
 }));
+const getMolliePaymentMock = vi.fn();
+vi.mock("@/lib/mollie/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mollie/client")>()),
+  getMolliePayment: (...args: unknown[]) => getMolliePaymentMock(...args),
+}));
+vi.mock("@/lib/mollie/tokens", () => ({
+  getMollieAccessForTenant: async () => ({ accessToken: "access_test", profileId: "pfl_1" }),
+}));
 vi.mock("@/lib/stripe/client", () => ({
   createStripeClient: () => ({
     checkout: {
@@ -197,5 +205,63 @@ describe("retryPaymentAction", () => {
     await expect(run()).resolves.toEqual({ outcome: "confirming" });
     expect(redirectMock).not.toHaveBeenCalled();
     expect(createSessionMock).not.toHaveBeenCalled();
+  });
+
+  describe("Mollie order", () => {
+    beforeEach(() => {
+      paymentsSelectResult.mockReturnValue({
+        data: [
+          {
+            provider: "mollie",
+            stripe_checkout_session_id: null,
+            mollie_payment_id: "tr_open1",
+            created_at: "2026-11-22T10:00:00Z",
+          },
+        ],
+        error: null,
+      });
+    });
+
+    it("redirects to the still-open Mollie checkout without touching Stripe", async () => {
+      getMolliePaymentMock.mockResolvedValue({
+        status: "open",
+        mode: "test",
+        checkoutUrl: "https://www.mollie.com/checkout/x",
+      });
+      await expect(run()).rejects.toThrow("NEXT_REDIRECT:https://www.mollie.com/checkout/x");
+      expect(getMolliePaymentMock).toHaveBeenCalledWith("access_test", "tr_open1");
+      expect(retrieveSessionMock).not.toHaveBeenCalled();
+      expect(createSessionMock).not.toHaveBeenCalled();
+    });
+
+    it.each(["paid", "authorized", "pending"])("reports %s as being confirmed", async (status) => {
+      getMolliePaymentMock.mockResolvedValue({ status, mode: "test", checkoutUrl: null });
+      await expect(run()).resolves.toEqual({ outcome: "confirming" });
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
+
+    it.each(["canceled", "expired", "failed"])("reports %s as expired", async (status) => {
+      getMolliePaymentMock.mockResolvedValue({ status, mode: "test", checkoutUrl: null });
+      await expect(run()).resolves.toEqual({ outcome: "expired" });
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
+
+    it("returns a retryable error when Mollie cannot be reached", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      getMolliePaymentMock.mockRejectedValue(new Error("mollie 503"));
+      const result = await run();
+      expect(result.error).toMatch(/erneut/);
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { mode: "live", checkoutUrl: "https://www.mollie.com/checkout/x" },
+      { mode: "test", checkoutUrl: "https://www.mollie.com.example.org/checkout/x" },
+    ])("never redirects to a live or foreign checkout (%o)", async (payment) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      getMolliePaymentMock.mockResolvedValue({ status: "open", ...payment });
+      expect((await run()).error).toMatch(/erneut/);
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
   });
 });

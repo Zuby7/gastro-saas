@@ -5,17 +5,22 @@ const ORDER_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 3; // 3 days
 /**
  * One order-access cookie per tenant slug, mirroring
  * `apps/web/src/lib/cart/cookie.ts`'s per-tenant-slug namespacing rationale.
- * Stores only the raw guest order-access token (ticket #21), written after a
- * successful checkout for a possible future convenience feature (e.g. an
- * "your recent orders" list that doesn't require the guest to keep the
- * URL). The shipped ticket #22 status page does not read this cookie --
- * it resolves the token purely from the `[token]` URL segment. The slug is
- * only used to namespace the *cookie name*; tenant_id is always re-resolved
- * server-side from the route slug, never trusted from this cookie.
+ * Stores only the raw guest order-access token (ticket #21) of the last
+ * order, written after a successful checkout. The empty cart and checkout
+ * pages read it to link back to that order (issue #249); the status page
+ * itself resolves the token purely from the `[token]` URL segment. The slug
+ * is only used to namespace the *cookie name*; callers must compare the
+ * looked-up order's tenant slug with the route slug, never trust this cookie.
  */
 function orderCookieName(tenantSlug: string): string {
   const safeSlug = tenantSlug.replace(/[^a-z0-9-]/g, "");
   return `gastro_order_${safeSlug}`;
+}
+
+/** Reads the raw order token for this tenant slug. Untrusted input: validate before use. */
+export async function readOrderAccessTokenCookie(tenantSlug: string): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get(orderCookieName(tenantSlug))?.value ?? null;
 }
 
 /**

@@ -59,6 +59,27 @@ export function isMollieTestMode(): boolean {
   return true;
 }
 
+/**
+ * Whether the operator set up Mollie at all. Without it the integration stays
+ * dormant: no PayPal at checkout and no connect card.
+ */
+export function isMollieConfigured(): boolean {
+  return Boolean(
+    process.env.MOLLIE_CLIENT_ID &&
+    process.env.MOLLIE_CLIENT_SECRET &&
+    process.env.MOLLIE_TOKEN_KEY,
+  );
+}
+
+/** Returns the hosted checkout URL only if it really points to Mollie's checkout. */
+export function requireMollieCheckoutUrl(checkoutUrl: string): string {
+  const { origin, pathname } = new URL(checkoutUrl);
+  if (origin !== "https://www.mollie.com" || !pathname.startsWith("/checkout/")) {
+    throw new Error("Unexpected Mollie checkout destination.");
+  }
+  return checkoutUrl;
+}
+
 export function getMollieOAuthConfig(): { clientId: string; clientSecret: string } {
   const clientId = process.env.MOLLIE_CLIENT_ID;
   const clientSecret = process.env.MOLLIE_CLIENT_SECRET;
@@ -271,6 +292,8 @@ export interface CreateMolliePaymentParams {
   amountCents: number;
   description: string;
   redirectUrl: string;
+  /** Where Mollie sends the payer after an explicit cancel. */
+  cancelUrl: string;
   webhookUrl: string;
   orderId: string;
   tenantId: string;
@@ -325,6 +348,7 @@ export async function createMolliePayment(
     amount: { currency: "EUR", value: centsToMollieValue(params.amountCents) },
     description: params.description,
     redirectUrl: params.redirectUrl,
+    cancelUrl: params.cancelUrl,
     webhookUrl: params.webhookUrl,
     method: ["paypal"],
     metadata: { orderId: params.orderId, tenantId: params.tenantId },

@@ -260,9 +260,13 @@ describe("resumeCheckoutSessionForOrder (reuse only)", () => {
     });
     const { resumeCheckoutSessionForOrder } = await import("./service");
     await resumeCheckoutSessionForOrder(input);
-    expect(retrieveCheckoutSessionMock).toHaveBeenCalledWith("cs_test_latest", {}, {
-      stripeAccount: "acct_original",
-    });
+    expect(retrieveCheckoutSessionMock).toHaveBeenCalledWith(
+      "cs_test_latest",
+      {},
+      {
+        stripeAccount: "acct_original",
+      },
+    );
     expect(createCheckoutSessionMock).not.toHaveBeenCalled();
   });
 

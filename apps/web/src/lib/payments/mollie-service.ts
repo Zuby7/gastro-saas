@@ -1,6 +1,6 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
-import { createMolliePayment } from "@/lib/mollie/client";
+import { createMolliePayment, requireMollieCheckoutUrl } from "@/lib/mollie/client";
 import { MollieNotConnectedError, getMollieAccessForTenant } from "@/lib/mollie/tokens";
 import { fetchOrderPaymentSnapshot } from "./service";
 import {
@@ -63,6 +63,7 @@ export async function createMolliePaymentForOrder(
     // Returning here is never proof of payment -- the status page only
     // reflects the webhook-verified order status.
     redirectUrl: `${orderStatusUrl}?checkout=success`,
+    cancelUrl: `${orderStatusUrl}?checkout=cancelled`,
     webhookUrl: `${origin}/api/webhooks/mollie`,
     orderId: order.orderId,
     tenantId: input.tenantId,
@@ -72,10 +73,7 @@ export async function createMolliePaymentForOrder(
   if (payment.mode !== "test" || !payment.checkoutUrl) {
     throw new Error("Mollie did not return a hosted checkout URL.");
   }
-  const checkout = new URL(payment.checkoutUrl);
-  if (checkout.origin !== "https://www.mollie.com" || !checkout.pathname.startsWith("/checkout/")) {
-    throw new Error("Unexpected Mollie checkout destination.");
-  }
+  requireMollieCheckoutUrl(payment.checkoutUrl);
 
   const { error: insertError } = await admin.from("payments").insert({
     tenant_id: input.tenantId,

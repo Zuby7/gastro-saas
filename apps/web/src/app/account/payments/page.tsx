@@ -5,6 +5,7 @@ import { getAccountContext } from "@/lib/auth/account-context";
 import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permissions";
 import { OnboardingButton } from "./onboarding-button";
 
+import { isMollieConfigured } from "@/lib/mollie/client";
 import { MollieCard } from "./mollie-card";
 
 const MOLLIE_FLASH_MESSAGES: Record<string, string> = {
@@ -172,13 +173,16 @@ export default async function PaymentsPage({
             </p>
           )}
         </section>
-        <MollieCard
-          connected={Boolean(mollieStatus)}
-          needsReauth={mollieStatus?.status === "needs_reauth"}
-          paypalEnabled={Boolean(mollieStatus?.paypal_enabled)}
-          canConnect={canConnect}
-          flashMessage={flashMessage}
-        />
+        {/* Dormant unless the platform configured Mollie (or a connection already exists). */}
+        {isMollieConfigured() || mollieStatus ? (
+          <MollieCard
+            connected={Boolean(mollieStatus)}
+            needsReauth={mollieStatus?.status === "needs_reauth"}
+            paypalEnabled={Boolean(mollieStatus?.paypal_enabled)}
+            canConnect={canConnect}
+            flashMessage={flashMessage}
+          />
+        ) : null}
       </div>
     </main>
   );

@@ -7,7 +7,8 @@ const getAccessMock = vi.fn();
 const auditMock = vi.fn();
 const insertMock = vi.fn();
 
-vi.mock("@/lib/mollie/client", () => ({
+vi.mock("@/lib/mollie/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mollie/client")>()),
   createMolliePayment: (...args: unknown[]) => createMolliePaymentMock(...args),
 }));
 vi.mock("@/lib/mollie/tokens", async (importOriginal) => {
@@ -98,6 +99,7 @@ describe("createMolliePaymentForOrder", () => {
       amountCents: 1234,
       description: "Bestellung 11111111",
       redirectUrl: "https://app.example/r/demo/orders/guest-token?checkout=success",
+      cancelUrl: "https://app.example/r/demo/orders/guest-token?checkout=cancelled",
       webhookUrl: "https://app.example/api/webhooks/mollie",
       orderId: input.orderId,
       tenantId: "tenant-1",

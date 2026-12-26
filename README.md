@@ -14,7 +14,7 @@ Epics 1-12 and large parts of the compliance, deployment and quality epics are i
 - Staff order dashboard, kitchen workflow, sold-out control, refunds.
 - Analytics (dashboard, top/low performers, trends, extras, manual sales and Excel/CSV import), ratings with moderation, privacy export/deletion requests, legal pages and cookie consent, mock integration provider.
 
-Since 2026-10: cookie consent v2 (dialog, versioning, privacy table), receipt, a new landing page, scheduled purge of hashed visitor IPs (#164, needs a manual SQL step on the hosted project), and the 2026-11 audit hardening (security headers, webhook error handling, DB policies; #204, #205). PayPal via Mollie (#195) is an open PR and not on `main`; Stripe does not offer PayPal with Connect (#193).
+Since 2026-10: cookie consent v2 (dialog, versioning, privacy table), receipt, a new landing page, scheduled purge of hashed visitor IPs (#164, needs a manual SQL step on the hosted project), and the 2026-11 audit hardening (security headers, webhook error handling, DB policies; #204, #205). PayPal runs through Mollie Connect in test mode and stays hidden until the platform's Mollie credentials are configured (#195); Stripe does not offer PayPal with Connect (#193). New restaurants use Stripe direct charges (#238, ADR-0005).
 
 Production Stripe activation, a custom domain, Sentry (#89) and a CD pipeline for the Worker are **not** done; the hosted database must be migrated by hand (see the 2026-11-22 state in `docs/operations/deployment-strategy.md`); see `docs/operations/deployment-strategy.md` for the open follow-ups and `docs/decisions/assumptions.md` for what was decided without asking.
 
@@ -33,7 +33,7 @@ TypeScript (strict), Next.js 16 (App Router) + React 19, Tailwind 4, PostgreSQL 
 | `packages/ui`       | Shared design-token based components                                                         |
 | `packages/config`   | Shared Prettier / tsconfig base                                                              |
 | `supabase`          | `config.toml`, `migrations/` (schema + RLS + RPCs), `seed.sql` (demo tenant), `seed-assets/` |
-| `patches`           | `pnpm patch` for `next@16.2.12` (Cloudflare middleware-manifest fix)                         |
+| `patches`           | `pnpm patch` for `next@16.5.3` (Cloudflare middleware-manifest fix)                          |
 | `docs`              | All product, architecture, security, operations and decision docs (index: `docs/README.md`)  |
 | `.github/workflows` | `ci.yml` (format, lint, typecheck, unit, build, secret scan), `migration-check.yml`          |
 | `.claude`           | Claude Code operating model: subagents, rules, skills, hooks                                 |

@@ -3,7 +3,7 @@
 # Reads the tool-call JSON from stdin, extracts .tool_input.command, checks it against
 # patterns from the source brief's §16.3 "dangerous command hooks" list.
 # Exit 2 blocks the tool call (Claude sees the stderr message); exit 0 allows it.
-# No loops, no retries, no external calls here — deliberately simple and terminating.
+# No loops, no retries, no external calls here, deliberately simple and terminating.
 
 set -euo pipefail
 

@@ -7,6 +7,11 @@ const selectMock = vi.fn();
 const fromMock = vi.fn();
 const readCartTokenMock = vi.fn();
 const writeCartTokenCookieMock = vi.fn();
+const getClientIpMock = vi.fn();
+
+vi.mock("@/lib/auth/client-ip", () => ({
+  getClientIp: () => getClientIpMock(),
+}));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createSupabaseAdminClient: () => ({ from: fromMock, rpc: rpcMock }),
@@ -32,7 +37,9 @@ const cartView = { id: "cart-1", items: [] };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  eqMock.mockReturnValue({ maybeSingle: maybeSingleMock });
+  eqMock.mockReturnValue({ eq: eqMock, maybeSingle: maybeSingleMock });
+  // No resolvable IP skips the creation limit; its own tests below set one.
+  getClientIpMock.mockResolvedValue("unknown");
   selectMock.mockReturnValue({ eq: eqMock });
   fromMock.mockReturnValue({ select: selectMock });
 });
@@ -213,6 +220,115 @@ describe("removeCartItem", () => {
     rpcMock.mockResolvedValue({ data: null, error: null });
     await expect(removeCartItem("c", "t", "i")).rejects.toThrow(
       "Der Artikel konnte nicht entfernt werden.",
+    );
+  });
+});
+
+describe("resolveGuestCartContext -- new cart rate limit (issue #210)", () => {
+  /** Stubs both RPCs; `attempts` is the in-window count the limiter reports. */
+  function stubRpcs(attempts: number, limiterError: { message: string } | null = null) {
+    rpcMock.mockImplementation((fn: string) => {
+      if (fn === "reserve_auth_rate_limit_attempt") {
+        return {
+          single: async () =>
+            limiterError
+              ? { data: null, error: limiterError }
+              : {
+                  data: { attempt_id: "a-1", ip_count: attempts, ip_email_count: attempts },
+                  error: null,
+                },
+        };
+      }
+      return Promise.resolve({ data: "cart-1", error: null });
+    });
+  }
+
+  const rpcNames = () => rpcMock.mock.calls.map((call) => call[0] as string);
+
+  /** First lookup resolves the tenant, the second one the existing cart. */
+  function stubLookups(cart: { id: string } | null, error: { message: string } | null = null) {
+    maybeSingleMock
+      .mockResolvedValueOnce({ data: { id: "tenant-1" } })
+      .mockResolvedValueOnce({ data: cart, error });
+  }
+
+  beforeEach(() => {
+    maybeSingleMock.mockReset();
+    maybeSingleMock.mockResolvedValue({ data: { id: "tenant-1" } });
+    readCartTokenMock.mockResolvedValue(null);
+    getClientIpMock.mockResolvedValue("203.0.113.7");
+  });
+
+  it("allows the 60th new cart of the hour, keyed by client IP", async () => {
+    stubRpcs(60);
+
+    await expect(resolveGuestCartContext("demo")).resolves.toMatchObject({ cartId: "cart-1" });
+
+    expect(rpcMock).toHaveBeenCalledWith("reserve_auth_rate_limit_attempt", {
+      p_scope: "cart",
+      p_ip: "203.0.113.7",
+      p_email: "new-cart",
+      p_window_seconds: 3600,
+    });
+  });
+
+  it("refuses the 61st new cart without creating it or setting a cookie", async () => {
+    stubRpcs(61);
+
+    await expect(resolveGuestCartContext("demo")).rejects.toThrow("Zu viele neue Warenkörbe");
+
+    expect(rpcNames()).not.toContain("get_or_create_cart");
+    expect(writeCartTokenCookieMock).not.toHaveBeenCalled();
+  });
+
+  it("never limits an existing cart", async () => {
+    stubRpcs(1000);
+    readCartTokenMock.mockResolvedValue("raw-token");
+    stubLookups({ id: "cart-1" });
+
+    await expect(resolveGuestCartContext("demo")).resolves.toMatchObject({ cartId: "cart-1" });
+
+    expect(rpcNames()).toEqual(["get_or_create_cart"]);
+  });
+
+  it("limits a cookie token that has no cart yet (forged or expired cookie)", async () => {
+    stubRpcs(61);
+    readCartTokenMock.mockResolvedValue("made-up-token");
+    stubLookups(null);
+
+    await expect(resolveGuestCartContext("demo")).rejects.toThrow("Zu viele neue Warenkörbe");
+  });
+
+  it("does not limit when the existing cart lookup fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubRpcs(1000);
+    readCartTokenMock.mockResolvedValue("raw-token");
+    stubLookups(null, { message: "timeout" });
+
+    await expect(resolveGuestCartContext("demo")).resolves.toMatchObject({ cartId: "cart-1" });
+  });
+
+  it("does not limit visitors whose IP cannot be resolved", async () => {
+    stubRpcs(1000);
+    getClientIpMock.mockResolvedValue("unknown");
+
+    await expect(resolveGuestCartContext("demo")).resolves.toMatchObject({ cartId: "cart-1" });
+
+    expect(rpcNames()).toEqual(["get_or_create_cart"]);
+  });
+
+  it("fails open and logs while the database still rejects the 'cart' scope", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    stubRpcs(0, {
+      message:
+        'new row for relation "auth_rate_limit_attempts" violates check constraint "auth_rate_limit_attempts_scope_check"',
+    });
+
+    await expect(resolveGuestCartContext("demo")).resolves.toMatchObject({ cartId: "cart-1" });
+
+    expect(consoleError).toHaveBeenCalledWith(
+      "[auth-rate-limit] reserve attempt failed",
+      expect.anything(),
     );
   });
 });

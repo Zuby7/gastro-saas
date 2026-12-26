@@ -99,6 +99,9 @@ async function render(mollieFlash?: string): Promise<string> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("MOLLIE_CLIENT_ID", "app_test_id");
+  vi.stubEnv("MOLLIE_CLIENT_SECRET", "test_client_secret");
+  vi.stubEnv("MOLLIE_TOKEN_KEY", "test_token_key");
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } } });
 });
 
@@ -194,6 +197,12 @@ describe("PaymentsPage", () => {
   });
 
   describe("Mollie / PayPal card (issue #195)", () => {
+    it("is hidden when Mollie is not configured and nothing is connected", async () => {
+      vi.stubEnv("MOLLIE_CLIENT_ID", "");
+      setup({ mollie: [] });
+      expect(await render()).not.toContain('data-testid="mollie-card"');
+    });
+
     it("passes 'not connected' to the card when there is no Mollie row", async () => {
       setup({ mollie: [] });
       const html = await render();
