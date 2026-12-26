@@ -457,7 +457,9 @@ Bricht ein Gast bei Stripe ab, kann er auf seiner Bestellstatus-Seite mit **Erne
 
 ### Zahlarten und PayPal
 
-Angeboten wird, was Stripe für Ihr Konto freigibt (zum Beispiel Karte). **PayPal** erscheint nur, wenn der Inhaber unter Zahlungen das eigene Mollie-Konto verbunden und dort PayPal aktiviert hat. Im Testmodus wird kein Geld abgebucht.
+Angeboten wird, was Stripe für Ihr Konto freigibt und sofort bestätigt (zum Beispiel Karte, Apple Pay oder Klarna). Zahlarten wie Lastschrift oder Überweisung, deren Bestätigung Tage dauern kann, werden nicht angeboten. **PayPal** erscheint nur, wenn der Inhaber unter Zahlungen das eigene Mollie-Konto verbunden und dort PayPal aktiviert hat. Im Testmodus wird kein Geld abgebucht. Gäste, die mit PayPal bezahlen, erhalten **keine Bestätigungs-E-Mail**; sie sehen Status und Beleg auf ihrer Bestellstatus-Seite.
+
+Eine Rückerstattung kann eine Weile "In Bearbeitung" sein. Sie gilt erst als erstattet, wenn dort "Erfolgreich" steht. Rückerstattungen, die Sie direkt in Ihrem Stripe-Konto auslösen, erscheinen ebenfalls bei der Bestellung. Trennen Sie die Verbindung in Stripe, sind keine Online-Zahlungen mit Stripe mehr möglich.
 
 ---
 
@@ -560,7 +562,7 @@ Prüfen Sie, ob Sie den Code unter **QR-Code** mit dem richtigen Restaurant erze
 Sie haben vermutlich noch nicht **veröffentlicht**. Öffnen Sie die Speisekarte, führen Sie die Qualitätsprüfung aus und klicken Sie auf **Veröffentlichen**.
 
 **15. Bekommt der Gast eine Bestätigung per E-Mail?**
-Die Anwendung ist für eine Bestätigungs-E-Mail vorbereitet. Verlassen Sie sich im Testbetrieb nicht darauf. Der Gast sieht seinen Status immer auf der Bestellstatus-Seite.
+Die Anwendung ist für eine Bestätigungs-E-Mail vorbereitet. Verlassen Sie sich im Testbetrieb nicht darauf. Bei Zahlungen mit PayPal wird keine E-Mail verschickt. Der Gast sieht seinen Status immer auf der Bestellstatus-Seite.
 
 ---
 

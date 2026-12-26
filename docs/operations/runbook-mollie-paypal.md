@@ -24,7 +24,7 @@ The code was written against docs.mollie.com but has **not yet been run against 
 2. Local: put `MOLLIE_CLIENT_ID`, `MOLLIE_CLIENT_SECRET`, `MOLLIE_TOKEN_KEY` in `apps/web/.env.local`. Deployed: `wrangler secret put` for each.
 3. Never use live data (test mode).
 4. Mollie must reach `<NEXT_PUBLIC_APP_URL>/api/webhooks/mollie` from the internet (the payment's `webhookUrl`). Locally use a tunnel.
-5. Apply the migrations `20261226090000_stripe_direct_charges.sql` and `20261226100000_mollie_connect_paypal.sql`, in this order and **before** deploying the code: checkout, refund and retry read the new columns. The previous code keeps working on the migrated schema.
+5. Apply the migrations and deploy in the order given under "Payment release order" in [deployment-strategy.md](deployment-strategy.md).
 6. Without all three secrets the integration stays dormant: no PayPal choice at checkout, no connect card.
 
 ## 3. Restaurant steps (also in the onboarding guide)
@@ -39,7 +39,7 @@ The code was written against docs.mollie.com but has **not yet been run against 
 1. Open the restaurant's public menu, add items, go to the checkout. The "Zahlungsart" choice (Karte, Klarna, Apple Pay und weitere / PayPal) must be visible.
 2. Choose PayPal, submit. You are redirected to Mollie's test checkout; pick "paid".
 3. Mollie calls `/api/webhooks/mollie`; the order must move to `received` and the receipt must read "Online bezahlt (PayPal)". Redirecting back alone must **not** mark it paid: try the "failed" and "cancelled" test outcomes and an abandoned payment too (order stays `awaiting_payment`, then the timeout sweep cancels it).
-4. Refund: Bestellung > Rückerstattung. The refund is created on the restaurant's Mollie payment. Only `refunded` confirms success. Reconcile queued or pending refunds manually; they remain reserved.
+4. Refund: Bestellung > Rückerstattung. The refund is created on the restaurant's Mollie payment. Only `refunded` confirms success. Queued, pending and processing refunds stay reserved and show "In Bearbeitung"; Mollie calls the webhook again when they change, and "Status der Rückerstattung prüfen" re-fetches them.
 5. Replay the webhook (`curl -d id=tr_xxx .../api/webhooks/mollie`): nothing must change.
 
 ## 5. Things to verify against the real API
@@ -50,7 +50,8 @@ The code was written against docs.mollie.com but has **not yet been run against 
 - The token revoke call used on disconnect (`DELETE /oauth2/tokens`) works; failure is non-fatal.
 - Mollie refund ids start with `re_` (they are stored in `refunds.stripe_refund_id`, which checks `^re_`).
 
-- Concurrent token refreshes: two simultaneous webhooks for one restaurant may both refresh an expired token. Verify in the sandbox that Mollie tolerates this (refresh tokens are not single-use or rotated); if it rotates them, refreshes need serialization per tenant.
+- Concurrent token refreshes: writes are conditional on the refresh token that was read, so the loser uses the winner's tokens. Verify in the sandbox how Mollie answers a reused refresh token and that it does not revoke the whole grant.
+- Mollie calls the payment webhook on refund changes, and `GET /v2/payments/{id}/refunds` works with the OAuth token.
 - Whether the payment and profile responses always contain `profileId` and `method`. If not, legitimate payments would be flagged (missing means mismatch).
 - Payment expiry: Mollie's `expiresAt` cannot express 30 minutes (unverified). Open payments of orders cancelled by the sweep stay payable until Mollie expires them; a late payment is flagged `payment_after_order_cancelled_flagged`. Tracked in #200.
 
