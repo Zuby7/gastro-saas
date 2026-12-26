@@ -2,6 +2,7 @@
 
 import { usePreservedFormAction } from "@/lib/forms/use-preserved-form-action";
 import { useActionState } from "react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import { formatPrice } from "@/lib/public-menu/format";
 import type { CartLineView } from "@/lib/cart/types";
 import {
@@ -82,7 +83,7 @@ export function CartLine({ line, tenantSlug, currency }: CartLineProps) {
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Stepper: each button submits immediately with the new quantity as
             its own `name`/`value` (the preserved-form hook includes the
             submitter). The server action still validates 1..20. */}
@@ -96,10 +97,10 @@ export function CartLine({ line, tenantSlug, currency }: CartLineProps) {
             aria-label={`Menge für ${line.dishName} verringern`}
             className="flex h-11 w-11 items-center justify-center rounded-md border border-neutral-300 text-lg font-medium text-foreground hover:border-ember-400 hover:text-ember-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-700 disabled:opacity-60"
           >
-            <span aria-hidden="true">&minus;</span>
+            <Minus size={16} aria-hidden="true" />
           </button>
           <span
-            className="min-w-10 text-center font-medium text-foreground"
+            className="min-w-5 text-center font-medium text-foreground"
             aria-label={`Menge für ${line.dishName}: ${line.quantity}`}
           >
             {line.quantity}
@@ -112,11 +113,11 @@ export function CartLine({ line, tenantSlug, currency }: CartLineProps) {
             aria-label={`Menge für ${line.dishName} erhöhen`}
             className="flex h-11 w-11 items-center justify-center rounded-md border border-neutral-300 text-lg font-medium text-foreground hover:border-ember-400 hover:text-ember-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-700 disabled:opacity-60"
           >
-            <span aria-hidden="true">+</span>
+            <Plus size={16} aria-hidden="true" />
           </button>
         </form>
 
-        <p className="ml-auto min-w-20 text-right font-medium text-foreground">
+        <p className="ml-auto whitespace-nowrap text-right font-medium text-foreground">
           {formatPrice(line.lineTotalCents, currency)}
         </p>
 
@@ -125,9 +126,11 @@ export function CartLine({ line, tenantSlug, currency }: CartLineProps) {
           <button
             type="submit"
             disabled={isRemoving}
-            className="min-h-11 rounded-md border border-neutral-300 px-3 py-1 text-sm font-medium text-danger-foreground hover:border-danger-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-700 disabled:opacity-60"
+            title="Entfernen"
+            aria-label={`${line.dishName}${line.variantName ? ` (${line.variantName})` : ""} entfernen`}
+            className="grid min-h-11 w-11 place-items-center rounded-md text-danger-foreground hover:bg-surface-muted disabled:opacity-60"
           >
-            Entfernen
+            <Trash2 size={18} aria-hidden="true" />
           </button>
         </form>
       </div>

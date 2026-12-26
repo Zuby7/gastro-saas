@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -49,6 +50,7 @@ async function seedPaidPayment(
   admin: Client,
   tenantId: string,
   amountCents = 2000,
+  model = "destination",
 ): Promise<Seeded> {
   const orderId = randomUUID();
   const token = randomUUID();
@@ -62,16 +64,16 @@ async function seedPaidPayment(
 
   const stripeAccountId = `acct_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
   await admin.query(
-    `insert into payment_accounts (tenant_id, stripe_account_id, status, charges_enabled, payouts_enabled)
-     values ($1, $2, 'enabled', true, true)
+    `insert into payment_accounts (tenant_id, stripe_account_id, status, charges_enabled, payouts_enabled, charge_model)
+     values ($1, $2, 'enabled', true, true, $3)
      on conflict (tenant_id) do update set stripe_account_id = excluded.stripe_account_id, charges_enabled = true`,
-    [tenantId, stripeAccountId],
+    [tenantId, stripeAccountId, model],
   );
 
   const paymentId = randomUUID();
   await admin.query(
-    `insert into payments (id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status)
-     values ($1, $2, $3, $4, $5, $6, $7, 'EUR', 'paid')`,
+    `insert into payments (id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status, charge_model)
+     values ($1, $2, $3, $4, $5, $6, $7, 'EUR', 'paid', $8)`,
     [
       paymentId,
       tenantId,
@@ -80,6 +82,7 @@ async function seedPaidPayment(
       `pi_test_${randomUUID().replace(/-/g, "")}`,
       stripeAccountId,
       amountCents,
+      model,
     ],
   );
 
@@ -138,6 +141,40 @@ describe.skipIf(!dbAvailable)("refunds (ticket #26, risk:payment)", () => {
     });
     return { fixture: seeded, managerId, staffId };
   }
+
+  it("isolates immutable direct and destination snapshots across restaurants", async () => {
+    const seed = await seedFixtureWithManager();
+    fixture = seed.fixture;
+    const a = await seedPaidPayment(admin, fixture.tenantA.tenantId, 2000, "direct");
+    const b = await seedPaidPayment(admin, fixture.tenantB.tenantId);
+    const rows = await queryAsUser(
+      admin,
+      seed.managerId,
+      "select id, charge_model from payments where id in ($1,$2)",
+      [a.paymentId, b.paymentId],
+    );
+    expect(rows.rows).toEqual([{ id: a.paymentId, charge_model: "direct" }]);
+    await expect(
+      queryAsUser(admin, seed.managerId, "update payments set charge_model='direct' where id=$1", [
+        b.paymentId,
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      admin.query("update payments set charge_model='destination' where id=$1", [a.paymentId]),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      admin.query("update payment_accounts set charge_model='direct' where tenant_id=$1", [
+        fixture.tenantB.tenantId,
+      ]),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      admin.query(
+        `insert into payments (tenant_id,order_id,stripe_checkout_session_id,stripe_account_id,amount_cents,currency,charge_model)
+      select tenant_id,order_id,$2,stripe_account_id,amount_cents,currency,'destination' from payments where id=$1`,
+        [a.paymentId, `cs_test_${randomUUID()}`],
+      ),
+    ).rejects.toThrow(/charge model/);
+  });
 
   it("issues a full refund and transitions it pending -> succeeded", async () => {
     const seed = await seedFixtureWithManager();
@@ -549,5 +586,227 @@ describe.skipIf(!dbAvailable)("refunds (ticket #26, risk:payment)", () => {
       [orderId],
     );
     expect(ordersAsTenantBOwner.rows).toHaveLength(1);
+  });
+
+  // Refund lifecycle (migration 20261227090000).
+  async function reserve(managerId: string, tenantId: string, seeded: Seeded, amount: number) {
+    const inserted = await queryAsUser(
+      admin,
+      managerId,
+      `insert into refunds (tenant_id, payment_id, order_id, amount_cents, currency, reason, actor_user_id)
+       values ($1, $2, $3, $4, 'EUR', 'grund', $5) returning id`,
+      [tenantId, seeded.paymentId, seeded.orderId, amount, managerId],
+    );
+    return inserted.rows[0]!.id as string;
+  }
+
+  /** Runs a statement as `service_role`, so the update guard applies as in production. */
+  async function asService(sql: string, params: unknown[] = []) {
+    await admin.query("begin");
+    try {
+      await admin.query("set local role service_role");
+      const result = await admin.query(sql, params);
+      await admin.query("commit");
+      return result;
+    } catch (error) {
+      await admin.query("rollback");
+      throw error;
+    }
+  }
+
+  async function applyStatus(refundId: string, status: string, providerId: string) {
+    const result = await asService("select apply_refund_status($1, $2, $3) as changed", [
+      refundId,
+      status,
+      providerId,
+    ]);
+    return result.rows[0]!.changed as boolean;
+  }
+
+  async function recordProvider(
+    paymentId: string,
+    providerId: string,
+    amount: number,
+    status: string,
+    appRefundId: string | null = null,
+  ) {
+    const result = await asService(
+      "select * from record_provider_refund($1, $2, $3, 'EUR', $4, $5)",
+      [paymentId, providerId, amount, status, appRefundId],
+    );
+    return result.rows[0] as { refund_id: string; changed: boolean; created: boolean };
+  }
+
+  async function refundRows(paymentId: string) {
+    const rows = await admin.query(
+      `select id, tenant_id, status, source, actor_user_id, stripe_refund_id, amount_cents
+         from refunds where payment_id = $1 order by created_at, id`,
+      [paymentId],
+    );
+    return rows.rows;
+  }
+
+  const providerRefundId = () => `re_test_${randomUUID().replace(/-/g, "")}`;
+
+  async function seedLifecycle() {
+    const seed = await seedFixtureWithManager();
+    fixture = seed.fixture;
+    const tenantId = fixture.tenantA.tenantId;
+    const seeded = await seedPaidPayment(admin, tenantId, 2000);
+    return { ...seed, tenantId, seeded };
+  }
+
+  it("executes the reconciliation runbook SQL against unconfirmed rows", async () => {
+    const { managerId, tenantId, seeded } = await seedLifecycle();
+    const runbook = readFileSync(
+      new URL("../../../docs/operations/refund-reconciliation.md", import.meta.url),
+      "utf8",
+    );
+    const statements = [...runbook.matchAll(/```sql\r?\n([\s\S]*?)```/g)].map((m) => m[1]!.trim());
+    expect(statements).toHaveLength(2);
+
+    const first = await reserve(managerId, tenantId, seeded, 500);
+    await admin.query(`select finalize_refund($1, 'unconfirmed', null)`, [first]);
+    await admin.query(
+      statements[0]!
+        .replace("<refund-id>", first)
+        .replace("<provider-refund-id>", providerRefundId()),
+    );
+    const second = await reserve(managerId, tenantId, seeded, 500);
+    await admin.query(`select finalize_refund($1, 'unconfirmed', null)`, [second]);
+    await admin.query(statements[1]!.replace("<refund-id>", second));
+
+    const statuses = await admin.query(`select id, status from refunds where payment_id = $1`, [
+      seeded.paymentId,
+    ]);
+    expect(statuses.rows).toEqual(
+      expect.arrayContaining([
+        { id: first, status: "succeeded" },
+        { id: second, status: "failed" },
+      ]),
+    );
+  });
+
+  it("keeps an open refund reserved, settles it once and releases it if it later fails", async () => {
+    const { managerId, tenantId, seeded } = await seedLifecycle();
+    const refundId = await reserve(managerId, tenantId, seeded, 2000);
+    const providerId = providerRefundId();
+
+    expect(await applyStatus(refundId, "pending", providerId)).toBe(true);
+    expect(await applyStatus(refundId, "pending", providerId)).toBe(false);
+    await expect(reserve(managerId, tenantId, seeded, 1)).rejects.toThrow(/exceed/);
+
+    expect(await applyStatus(refundId, "succeeded", providerId)).toBe(true);
+    expect(await applyStatus(refundId, "pending", providerId)).toBe(false);
+    expect(await applyStatus(refundId, "failed", providerId)).toBe(true);
+    // failed is final: a late success event changes nothing.
+    expect(await applyStatus(refundId, "succeeded", providerId)).toBe(false);
+
+    await expect(reserve(managerId, tenantId, seeded, 2000)).resolves.toBeDefined();
+  });
+
+  it("never counts an app refund twice, even before the app stored the provider id", async () => {
+    const { managerId, tenantId, seeded } = await seedLifecycle();
+    const refundId = await reserve(managerId, tenantId, seeded, 500);
+    const providerId = providerRefundId();
+
+    const first = await recordProvider(seeded.paymentId, providerId, 500, "succeeded", refundId);
+    expect(first).toEqual({ refund_id: refundId, changed: true, created: false });
+    // The app's own write arrives afterwards, then the event is redelivered.
+    expect(await applyStatus(refundId, "succeeded", providerId)).toBe(false);
+    const again = await recordProvider(seeded.paymentId, providerId, 500, "succeeded");
+    expect(again.changed).toBe(false);
+
+    expect(await refundRows(seeded.paymentId)).toHaveLength(1);
+  });
+
+  it("records a dashboard refund for the payment's tenant, also while another refund is unconfirmed", async () => {
+    const { managerId, tenantId, seeded } = await seedLifecycle();
+    const open = await reserve(managerId, tenantId, seeded, 200);
+    await admin.query(`select finalize_refund($1, 'unconfirmed', null)`, [open]);
+    const providerId = providerRefundId();
+
+    const recorded = await recordProvider(seeded.paymentId, providerId, 1900, "succeeded");
+    expect(recorded.created).toBe(true);
+    expect((await recordProvider(seeded.paymentId, providerId, 1900, "succeeded")).changed).toBe(
+      false,
+    );
+
+    const provider = (await refundRows(seeded.paymentId)).find((row) => row.source === "provider");
+    expect(provider).toMatchObject({
+      tenant_id: tenantId,
+      status: "succeeded",
+      actor_user_id: null,
+      stripe_refund_id: providerId,
+      amount_cents: 1900,
+    });
+  });
+
+  it("keeps provider refunds and disconnects strictly within one tenant", async () => {
+    const { managerId, seeded } = await seedLifecycle();
+    const other = await seedPaidPayment(admin, fixture.tenantB.tenantId, 2000);
+    const providerId = providerRefundId();
+    await recordProvider(other.paymentId, providerId, 500, "succeeded");
+
+    // The same provider id can never be attached to tenant A's payment.
+    await expect(recordProvider(seeded.paymentId, providerId, 500, "failed")).rejects.toThrow(
+      /another payment/,
+    );
+    // Tenant A's manager neither sees nor writes tenant B's provider row.
+    const visible = await queryAsUser(
+      admin,
+      managerId,
+      "select id from refunds where payment_id = $1",
+      [other.paymentId],
+    );
+    expect(visible.rows).toHaveLength(0);
+
+    const accounts = await admin.query(
+      "select tenant_id, stripe_account_id from payment_accounts where tenant_id in ($1, $2)",
+      [fixture.tenantA.tenantId, fixture.tenantB.tenantId],
+    );
+    const accountOf = (tenantId: string) =>
+      accounts.rows.find((row) => row.tenant_id === tenantId)!.stripe_account_id as string;
+
+    const disconnected = await asService("select * from disconnect_connect_account($1, now())", [
+      accountOf(fixture.tenantA.tenantId),
+    ]);
+    expect(disconnected.rows).toHaveLength(1);
+    // A later status snapshot must not re-enable a disconnected account.
+    await asService(
+      "select apply_connect_account_snapshot($1, now() + interval '1 minute', 'enabled', true, true, null)",
+      [accountOf(fixture.tenantA.tenantId)],
+    );
+
+    const state = await admin.query(
+      "select tenant_id, charges_enabled, status from payment_accounts where tenant_id in ($1, $2)",
+      [fixture.tenantA.tenantId, fixture.tenantB.tenantId],
+    );
+    expect(state.rows).toEqual(
+      expect.arrayContaining([
+        { tenant_id: fixture.tenantA.tenantId, charges_enabled: false, status: "restricted" },
+        { tenant_id: fixture.tenantB.tenantId, charges_enabled: true, status: "enabled" },
+      ]),
+    );
+  });
+
+  it("denies the lifecycle functions and provider-sourced inserts to members", async () => {
+    const { managerId, tenantId, seeded } = await seedLifecycle();
+    for (const sql of [
+      "select apply_refund_status(gen_random_uuid(), 'failed', 're_x')",
+      "select * from record_provider_refund(gen_random_uuid(), 're_x', 1, 'EUR', 'succeeded', null)",
+      "select * from disconnect_connect_account('acct_x', now())",
+    ]) {
+      await expect(queryAsUser(admin, managerId, sql)).rejects.toThrow(/permission denied/i);
+    }
+    await expect(
+      queryAsUser(
+        admin,
+        managerId,
+        `insert into refunds (tenant_id, payment_id, order_id, amount_cents, currency, reason, actor_user_id, source)
+         values ($1, $2, $3, 5000, 'EUR', 'grund', $4, 'provider')`,
+        [tenantId, seeded.paymentId, seeded.orderId, managerId],
+      ),
+    ).rejects.toThrow(/row-level security/i);
   });
 });

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
-import { summarizeAccount } from "./connect";
+import { createConnectedAccount, summarizeAccount } from "./connect";
 
 function fakeAccount(overrides: Partial<Stripe.Account> = {}): Stripe.Account {
   return {
@@ -45,3 +45,27 @@ describe("summarizeAccount", () => {
     expect(snapshot.requirementsSummary).toBeNull();
   });
 });
+
+it.each(["direct", "destination"] as const)(
+  "provisions the reserved %s model",
+  async (chargeModel) => {
+    const create = vi.fn();
+    await createConnectedAccount({ accounts: { create } } as unknown as Stripe, {
+      tenantId: "t",
+      chargeModel,
+    });
+    const params = create.mock.calls[0]![0];
+    if (chargeModel === "destination") {
+      expect(params.type).toBe("express");
+      expect(params.controller).toBeUndefined();
+    } else {
+      expect(params.type).toBeUndefined();
+      expect(params.controller).toEqual({
+        fees: { payer: "account" },
+        losses: { payments: "stripe" },
+        requirement_collection: "stripe",
+        stripe_dashboard: { type: "full" },
+      });
+    }
+  },
+);

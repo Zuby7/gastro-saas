@@ -1,7 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import { stripeScope, type StripeChargeScope } from "@/lib/stripe/charge-model";
 import { createStripeClient } from "@/lib/stripe/client";
+import { MollieApiError, createMollieRefund } from "@/lib/mollie/client";
+import { MollieNotConnectedError, getMollieAccessForTenant } from "@/lib/mollie/tokens";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  mapMollieRefundStatus,
+  mapStripeRefundStatus,
+  type ProviderRefundStatus,
+} from "./refund-status";
 import { recordMenuAdminAuditEvent } from "@/lib/audit/record-menu-admin-audit-event";
 
 /**
@@ -34,17 +42,18 @@ import { recordMenuAdminAuditEvent } from "@/lib/audit/record-menu-admin-audit-e
  * Stripe -- the DB trigger is what actually closes the concurrent-request
  * race.
  *
- * Destination-charge refund (ADR-0002): the original charge was created on
- * the *platform* account with `on_behalf_of` + `transfer_data.destination`
- * pointing at the tenant's connected account, so the refund is likewise
- * issued on the platform account (no `Stripe-Account` header/`stripeAccount`
- * option) against the payment intent/charge -- but with `reverse_transfer:
- * true`, which claws back the corresponding amount of the funds Stripe
- * already transferred to the connected account. Without `reverse_transfer`,
- * a refund on a destination charge only reduces the platform account's own
- * balance while leaving the connected account's transferred funds
- * untouched, silently leaving the platform short -- this is the
- * Connect-specific detail this ticket calls out explicitly.
+ * Refund scope follows the payment's stored charge model (ADR-0005). Direct
+ * charges are refunded on the restaurant's own account (`Stripe-Account`
+ * header), without `reverse_transfer`. Legacy destination charges (ADR-0002)
+ * are refunded on the platform account with `reverse_transfer: true`, which
+ * claws back the funds already transferred to the connected account. Mollie
+ * payments are refunded with the restaurant's OAuth token (ADR-0004).
+ *
+ * A created refund is not necessarily completed: the provider's status is
+ * stored, an open refund stays `pending` (reserved, shown as in progress) and
+ * is settled later by the Stripe refund events
+ * (`refund-webhook-service.ts`) or by re-fetching from Mollie
+ * (`mollie-refund-sync.ts`).
  *
  * Reason mapping: Stripe's own `reason` enum (`duplicate` | `fraudulent` |
  * `requested_by_customer`) is far too restrictive to represent a manager's
@@ -91,18 +100,9 @@ import { recordMenuAdminAuditEvent } from "@/lib/audit/record-menu-admin-audit-e
  *     partial-refund attempt, which the amount check alone would not have
  *     blocked; this explicit existence check is what makes the guarantee
  *     hold.
- *     `unconfirmed` is a terminal, manual-reconciliation state: someone must
- *     check the real Stripe dashboard/API for what actually happened and
- *     resolve it by hand. Building automatic reconciliation via a
- *     `charge.refunded`/`refund.updated` webhook listener is a larger scope
- *     than this fix -- the existing payment webhook
- *     (`apps/web/src/app/api/webhooks/stripe/route.ts`, ticket #25) does not
- *     currently subscribe to any refund-related event types at all, so a
- *     dedicated refund-reconciliation webhook is a clean, scoped follow-up
- *     ticket, not built here. This is a documented residual risk: an
- *     `unconfirmed` refund is not auto-retryable and requires a human to
- *     reconcile it. See `docs/operations/refund-reconciliation.md` for the
- *     manual procedure.
+ *     `unconfirmed` is never retried automatically. A Stripe refund event
+ *     carrying this row's `metadata.refund_id` resolves it; otherwise it is
+ *     reconciled by hand, see `docs/operations/refund-reconciliation.md`.
  *
  * Request idempotency (issue #97, risk:payment): two rapid, identical
  * double-clicks of the same partial-refund submission previously each
@@ -119,19 +119,10 @@ import { recordMenuAdminAuditEvent } from "@/lib/audit/record-menu-admin-audit-e
  * rejected by the database (`DuplicateRefundRequestError`) before ever
  * calling Stripe.
  *
- * Finalization lockdown (issue #93, epic-7 cycle-3 fix): a refund row's
- * pending -> succeeded|failed|unconfirmed transition is no longer a plain
- * authenticated UPDATE -- `refunds` no longer grants `authenticated` UPDATE
- * at all. Finalization goes exclusively through the `finalize_refund()`
- * service_role SECURITY DEFINER RPC (see the migration), called here via
- * `createSupabaseAdminClient()`, never the caller's own RLS-scoped
- * `supabase` client. This closes the gap where a `payments.refund` holder
- * could finalize a row directly via PostgREST -- e.g. flipping a row that is
- * still `pending` only because ITS OWN finalize call was lost (issue #94) to
- * `failed`, releasing a reservation whose real Stripe outcome is still
- * unknown. `finalize_refund()` raises if the target row is missing or not
- * `pending` rather than silently no-op-ing, so a lost/duplicate finalize
- * attempt is always logged (issue #94), not swallowed.
+ * Finalization lockdown (issue #93): `authenticated` has no UPDATE on
+ * `refunds`. Status changes go only through the service_role RPCs
+ * `finalize_refund()` (no provider refund id) and `apply_refund_status()`
+ * (idempotent, forward-only), called here through the admin client.
  */
 
 /**
@@ -216,6 +207,9 @@ interface PaymentRow {
   amount_cents: number;
   currency: string;
   status: string;
+  /** Issue #195: 'stripe' (default) or 'mollie'. */
+  provider?: string;
+  mollie_payment_id?: string | null;
 }
 
 interface RefundRow {
@@ -224,12 +218,13 @@ interface RefundRow {
   status: string;
 }
 
-interface PaymentRefundSummary {
+export interface PaymentRefundSummary {
   paymentId: string;
   amountCents: number;
   currency: string;
   refundedOrReservedCents: number;
   remainingRefundableCents: number;
+  provider: string;
   refunds: Array<{
     id: string;
     amountCents: number;
@@ -237,7 +232,8 @@ interface PaymentRefundSummary {
     reason: string;
     status: string;
     stripeRefundId: string | null;
-    actorUserId: string;
+    /** `null` for refunds issued directly at the provider. */
+    actorUserId: string | null;
     createdAt: string;
   }>;
 }
@@ -254,7 +250,9 @@ export async function getPaymentRefundSummary(
 ): Promise<PaymentRefundSummary | null> {
   const { data: payment } = await supabase
     .from("payments")
-    .select("id, tenant_id, order_id, stripe_payment_intent_id, amount_cents, currency, status")
+    .select(
+      "id, tenant_id, order_id, stripe_payment_intent_id, amount_cents, currency, status, provider",
+    )
     .eq("tenant_id", params.tenantId)
     .eq("order_id", params.orderId)
     .eq("status", "paid")
@@ -282,7 +280,7 @@ export async function getPaymentRefundSummary(
         reason: string;
         status: string;
         stripe_refund_id: string | null;
-        actor_user_id: string;
+        actor_user_id: string | null;
         created_at: string;
       }>
     >();
@@ -300,7 +298,9 @@ export async function getPaymentRefundSummary(
     amountCents: payment.amount_cents,
     currency: payment.currency,
     refundedOrReservedCents,
-    remainingRefundableCents: payment.amount_cents - refundedOrReservedCents,
+    // Refunds issued at the provider can exceed what was left over.
+    remainingRefundableCents: Math.max(0, payment.amount_cents - refundedOrReservedCents),
+    provider: payment.provider ?? "stripe",
     refunds: rows.map((row) => ({
       id: row.id,
       amountCents: row.amount_cents,
@@ -314,7 +314,7 @@ export async function getPaymentRefundSummary(
   };
 }
 
-interface IssueRefundInput {
+export interface IssueRefundInput {
   tenantId: string;
   orderId: string;
   actorUserId: string;
@@ -329,10 +329,12 @@ interface IssueRefundInput {
   requestToken: string;
 }
 
-interface IssueRefundResult {
+export interface IssueRefundResult {
   refundId: string;
   stripeRefundId: string;
   amountCents: number;
+  /** `pending`: accepted by the provider but not completed yet. */
+  status: "pending" | "succeeded";
 }
 
 /**
@@ -346,13 +348,12 @@ interface IssueRefundResult {
  *      (`ensure_refund_matches_payment_and_within_limit`) locks the payment
  *      row and atomically re-verifies the amount does not exceed what's
  *      still refundable, closing the race between concurrent requests.
- *   3. Calls `stripe.refunds.create()` against the payment intent, with
- *      `reverse_transfer: true` (see module header).
- *   4. Finalizes the `refunds` row to `succeeded` (with the Stripe refund
- *      id), `failed` (definitive Stripe rejection), or `unconfirmed`
- *      (ambiguous failure -- see module header), and always writes an audit
- *      entry with actor, amount, reason, provider reference, and timestamp
- *      (`audit_logs.created_at`) -- regardless of the Stripe outcome.
+ *   3. Creates the refund at the provider (see module header for the scope).
+ *   4. Stores the provider's status (`succeeded`, still open `pending`, or
+ *      `failed`), or on a thrown error `failed` (definitive rejection) or
+ *      `unconfirmed` (ambiguous), and always writes an audit entry with actor,
+ *      amount, reason, provider reference, and timestamp
+ *      (`audit_logs.created_at`).
  */
 export async function issueRefundForOrder(
   supabase: SupabaseClient,
@@ -368,17 +369,23 @@ export async function issueRefundForOrder(
 
   const { data: payment } = await supabase
     .from("payments")
-    .select("id, tenant_id, order_id, stripe_payment_intent_id, amount_cents, currency, status")
+    .select(
+      "id, tenant_id, order_id, stripe_payment_intent_id, amount_cents, currency, status, provider, mollie_payment_id, charge_model, stripe_account_id",
+    )
     .eq("tenant_id", input.tenantId)
     .eq("order_id", input.orderId)
     .eq("status", "paid")
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle<PaymentRow>();
+    .maybeSingle<PaymentRow & StripeChargeScope>();
 
-  if (!payment || !payment.stripe_payment_intent_id) {
+  const isMollie = payment?.provider === "mollie";
+
+  if (!payment || (isMollie ? !payment.mollie_payment_id : !payment.stripe_payment_intent_id)) {
     throw new PaymentNotRefundableError();
   }
+  const scope = isMollie ? {} : stripeScope(payment);
+  const providerName = isMollie ? "Mollie" : "Stripe";
 
   const { data: existingRefunds } = await supabase
     .from("refunds")
@@ -403,6 +410,25 @@ export async function issueRefundForOrder(
 
   if (alreadyReservedCents + input.amountCents > payment.amount_cents) {
     throw new RefundExceedsRemainingAmountError();
+  }
+
+  // Issue #195: resolve the restaurant's Mollie token BEFORE reserving the
+  // refund, so a missing/expired connection fails cleanly without leaving a
+  // reserved row behind.
+  let mollieAccessToken: string | null = null;
+  if (isMollie) {
+    try {
+      mollieAccessToken = (
+        await getMollieAccessForTenant(createSupabaseAdminClient(), input.tenantId)
+      ).accessToken;
+    } catch (error) {
+      if (error instanceof MollieNotConnectedError) {
+        throw new Error(
+          "Die Mollie-Verbindung dieses Restaurants ist nicht aktiv. Bitte unter Zahlungen erneut verbinden, bevor eine PayPal-Zahlung erstattet wird.",
+        );
+      }
+      throw error;
+    }
   }
 
   const { data: reservedRefund, error: insertError } = await supabase
@@ -443,78 +469,74 @@ export async function issueRefundForOrder(
     throw new Error("Die Rückerstattung konnte nicht angelegt werden.");
   }
 
-  const stripe = createStripeClient();
-
-  try {
-    const stripeRefund = await stripe.refunds.create(
-      {
-        payment_intent: payment.stripe_payment_intent_id,
-        amount: input.amountCents,
-        reason: "requested_by_customer",
-        // ADR-0002 destination charge: claw back the connected account's
-        // transferred funds too, not just the platform account's balance.
-        reverse_transfer: true,
-        metadata: {
-          refund_id: reservedRefund.id,
-          reason: input.reason,
-        },
-      },
-      { idempotencyKey: `refund:${reservedRefund.id}` },
-    );
-
-    const admin = createSupabaseAdminClient();
-    const { error: finalizeError } = await admin.rpc("finalize_refund", {
-      p_refund_id: reservedRefund.id,
-      p_status: "succeeded",
-      p_stripe_refund_id: stripeRefund.id,
-    });
-
-    if (finalizeError) {
-      // The refund DID succeed at Stripe (we're past stripe.refunds.create()
-      // without throwing) -- a failure here means our own row never recorded
-      // that. Log loudly so this surfaces to monitoring (issue #94): the
-      // fix is to manually set this row to 'succeeded' with the Stripe
-      // refund id above, not to retry the Stripe call.
-      console.error(
-        "[refund-service] finalize_refund(succeeded) failed after a successful Stripe refund -- manual reconciliation required",
-        { refundId: reservedRefund.id, stripeRefundId: stripeRefund.id, error: finalizeError },
-      );
-    }
-
-    await recordMenuAdminAuditEvent(supabase, {
+  const stripe = isMollie ? null : createStripeClient();
+  const admin = createSupabaseAdminClient();
+  const auditBase = {
+    refundId: reservedRefund.id,
+    paymentId: payment.id,
+    amountCents: input.amountCents,
+    currency: payment.currency,
+    reason: input.reason,
+  };
+  const audit = (action: string, metadata: Record<string, unknown>) =>
+    recordMenuAdminAuditEvent(supabase, {
       tenantId: input.tenantId,
       actorUserId: input.actorUserId,
-      action: "payment.refund_succeeded",
+      action,
       targetType: "order",
       targetId: input.orderId,
-      metadata: {
-        refundId: reservedRefund.id,
-        paymentId: payment.id,
-        amountCents: input.amountCents,
-        currency: payment.currency,
-        reason: input.reason,
-        stripeRefundId: stripeRefund.id,
-      },
+      metadata: { ...auditBase, ...metadata },
     });
 
-    return {
-      refundId: reservedRefund.id,
-      stripeRefundId: stripeRefund.id,
-      amountCents: input.amountCents,
-    };
+  // Both providers return a refund id ('re_...', stored in
+  // `refunds.stripe_refund_id`) and a status that may still be open.
+  let providerRefund: { id: string; status: ProviderRefundStatus };
+  try {
+    if (isMollie) {
+      // Issue #195: refund on the restaurant's own Mollie payment, with its
+      // own OAuth token. The reserved row's id is the idempotency key.
+      const mollieRefund = await createMollieRefund(
+        mollieAccessToken as string,
+        payment.mollie_payment_id as string,
+        {
+          amountCents: input.amountCents,
+          description: input.reason.slice(0, 140),
+          idempotencyKey: `refund:${reservedRefund.id}`,
+        },
+      );
+      providerRefund = {
+        id: mollieRefund.id,
+        status: mapMollieRefundStatus(mollieRefund.status),
+      };
+    } else {
+      const stripeRefund = await (stripe as Stripe).refunds.create(
+        {
+          payment_intent: payment.stripe_payment_intent_id as string,
+          amount: input.amountCents,
+          reason: "requested_by_customer",
+          ...(payment.charge_model === "destination" && { reverse_transfer: true }),
+          metadata: {
+            refund_id: reservedRefund.id,
+            reason: input.reason,
+          },
+        },
+        { ...scope, idempotencyKey: `refund:${reservedRefund.id}` },
+      );
+      providerRefund = {
+        id: stripeRefund.id,
+        status: mapStripeRefundStatus(stripeRefund.status),
+      };
+    }
   } catch (error) {
-    // See module header: a DEFINITIVE Stripe failure means the refund is
-    // known NOT to have happened, so it's safe to release the reserved
-    // amount (`failed`). An AMBIGUOUS failure (network timeout/connection
-    // drop -- we cannot tell whether Stripe actually processed it before the
-    // response was lost) must NOT release the reservation, or a naive retry
-    // could double-refund at Stripe -- it's marked `unconfirmed` instead,
-    // which still counts against the remaining refundable amount and
-    // requires manual reconciliation.
-    const definitive = isDefinitiveStripeFailure(error);
+    // See module header: a DEFINITIVE failure means the refund is known NOT
+    // to have happened, so it's safe to release the reserved amount
+    // (`failed`). An AMBIGUOUS failure must keep the reservation
+    // (`unconfirmed`), or a naive retry could refund twice.
+    const definitive = isMollie
+      ? error instanceof MollieApiError && error.isDefinitive
+      : isDefinitiveStripeFailure(error);
     const finalStatus = definitive ? "failed" : "unconfirmed";
 
-    const admin = createSupabaseAdminClient();
     const { error: finalizeError } = await admin.rpc("finalize_refund", {
       p_refund_id: reservedRefund.id,
       p_status: finalStatus,
@@ -522,38 +544,53 @@ export async function issueRefundForOrder(
     });
 
     if (finalizeError) {
-      // Same reasoning as the success path: if this write is lost, the row
-      // stays 'pending' and keeps reserving its amount forever with no
-      // record of the actual (failed/unconfirmed) outcome -- log loudly so
-      // it surfaces to monitoring (issue #94) instead of silently vanishing.
+      // If this write is lost, the row stays 'pending' and keeps reserving
+      // its amount -- log loudly so it surfaces to monitoring (issue #94).
       console.error(
         `[refund-service] finalize_refund(${finalStatus}) failed -- refund row left in 'pending', manual reconciliation required`,
         { refundId: reservedRefund.id, error: finalizeError },
       );
     }
 
-    await recordMenuAdminAuditEvent(supabase, {
-      tenantId: input.tenantId,
-      actorUserId: input.actorUserId,
-      action: definitive ? "payment.refund_failed" : "payment.refund_unconfirmed",
-      targetType: "order",
-      targetId: input.orderId,
-      metadata: {
-        refundId: reservedRefund.id,
-        paymentId: payment.id,
-        amountCents: input.amountCents,
-        currency: payment.currency,
-        reason: input.reason,
-        errorMessage: error instanceof Error ? error.message : String(error),
-      },
+    await audit(definitive ? "payment.refund_failed" : "payment.refund_unconfirmed", {
+      errorMessage: error instanceof Error ? error.message : String(error),
     });
 
     if (definitive) {
-      throw new Error("Die Rückerstattung konnte bei Stripe nicht durchgeführt werden.");
+      throw new Error(`Die Rückerstattung konnte bei ${providerName} nicht durchgeführt werden.`);
     }
 
     throw new Error(
-      "Die Rückerstattung bei Stripe konnte nicht bestätigt werden. Bitte den Stripe-Status manuell prüfen, bevor erneut versucht wird.",
+      `Die Rückerstattung bei ${providerName} konnte nicht bestätigt werden. Bitte den ${providerName}-Status manuell prüfen, bevor erneut versucht wird.`,
     );
   }
+
+  // Idempotent: a webhook may already have recorded this (or a later) status.
+  const { error: applyError } = await admin.rpc("apply_refund_status", {
+    p_refund_id: reservedRefund.id,
+    p_status: providerRefund.status,
+    p_provider_refund_id: providerRefund.id,
+  });
+
+  if (applyError) {
+    // The provider accepted the request but our row does not say so. Log
+    // loudly (issue #94): fix the row by hand, do not repeat the provider call.
+    console.error(
+      `[refund-service] apply_refund_status(${providerRefund.status}) failed after the provider accepted the refund -- manual reconciliation required`,
+      { refundId: reservedRefund.id, stripeRefundId: providerRefund.id, error: applyError },
+    );
+  }
+
+  await audit(`payment.refund_${providerRefund.status}`, { stripeRefundId: providerRefund.id });
+
+  if (providerRefund.status === "failed") {
+    throw new Error(`Die Rückerstattung konnte bei ${providerName} nicht durchgeführt werden.`);
+  }
+
+  return {
+    refundId: reservedRefund.id,
+    stripeRefundId: providerRefund.id,
+    amountCents: input.amountCents,
+    status: providerRefund.status,
+  };
 }

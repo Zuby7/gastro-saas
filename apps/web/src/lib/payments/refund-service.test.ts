@@ -22,6 +22,8 @@ vi.mock("@/lib/audit/record-menu-admin-audit-event", () => ({
 }));
 
 interface FakePayment {
+  stripe_account_id: string;
+  charge_model: string;
   id: string;
   tenant_id: string;
   order_id: string;
@@ -115,6 +117,8 @@ beforeEach(() => {
   state = {
     payment: {
       id: "payment-1",
+      charge_model: "destination",
+      stripe_account_id: "acct_original",
       tenant_id: "tenant-1",
       order_id: "order-1",
       stripe_payment_intent_id: "pi_test_abc",
@@ -126,15 +130,23 @@ beforeEach(() => {
     refundsInsertError: null,
     refundIdCounter: 1,
   };
-  stripeRefundsCreateMock.mockResolvedValue({ id: "re_test_abc" });
+  stripeRefundsCreateMock.mockResolvedValue({ id: "re_test_abc", status: "succeeded" });
   finalizeRefundRpcMock.mockImplementation(
     (
       _name: string,
-      params: { p_refund_id: string; p_status: string; p_stripe_refund_id: string | null },
+      params: {
+        p_refund_id: string;
+        p_status: string;
+        p_stripe_refund_id?: string | null;
+        p_provider_refund_id?: string;
+      },
     ) => {
       updateCalls.push({
         id: params.p_refund_id,
-        payload: { status: params.p_status, stripe_refund_id: params.p_stripe_refund_id },
+        payload: {
+          status: params.p_status,
+          stripe_refund_id: params.p_provider_refund_id ?? params.p_stripe_refund_id ?? null,
+        },
       });
       return Promise.resolve({ error: null });
     },
@@ -154,6 +166,24 @@ describe("isDefinitiveStripeFailure", () => {
 });
 
 describe("issueRefundForOrder", () => {
+  it("refunds direct charges on the original account, without reversing a transfer", async () => {
+    state.payment!.charge_model = "direct";
+    const { issueRefundForOrder } = await import("./refund-service");
+    await issueRefundForOrder(fakeSupabase() as never, {
+      tenantId: "tenant-1",
+      orderId: "order-1",
+      actorUserId: "user-1",
+      amountCents: 450,
+      reason: "Test",
+      requestToken: "11111111-1111-4111-8111-111111111111",
+    });
+    const [params, options] = stripeRefundsCreateMock.mock.calls[0]!;
+    expect(params).not.toHaveProperty("reverse_transfer");
+    expect(options).toEqual({ stripeAccount: "acct_original", idempotencyKey: "refund:refund-1" });
+    expect(params).toMatchObject({ payment_intent: "pi_test_abc", amount: 450 });
+    expect(recordMenuAdminAuditEventMock).toHaveBeenCalled();
+  });
+
   it("issues a full refund with reverse_transfer set (destination-charge clawback) and writes an audit entry", async () => {
     const { issueRefundForOrder } = await import("./refund-service");
 
@@ -186,6 +216,7 @@ describe("issueRefundForOrder", () => {
     expect(params.payment_intent).toBe("pi_test_abc");
     expect(params.amount).toBe(2000);
     expect(params.reverse_transfer).toBe(true);
+    expect(options).not.toHaveProperty("stripeAccount");
     expect(options.idempotencyKey).toContain("refund-");
 
     expect(updateCalls[0]).toMatchObject({
@@ -470,7 +501,7 @@ describe("issueRefundForOrder", () => {
         created_at: new Date().toISOString(),
       },
     ];
-    stripeRefundsCreateMock.mockResolvedValue({ id: "re_retry" });
+    stripeRefundsCreateMock.mockResolvedValue({ id: "re_retry", status: "succeeded" });
     const retryResult = await issueRefundForOrder(fakeSupabase() as never, {
       tenantId: "tenant-1",
       orderId: "order-1",
@@ -609,7 +640,7 @@ describe("issueRefundForOrder", () => {
   // moved the money), but the failure to record that is logged loudly so it
   // surfaces to monitoring instead of leaving the row stuck 'pending'
   // unnoticed.
-  it("logs loudly (console.error) when finalize_refund() itself fails after a successful Stripe refund, without throwing to the caller", async () => {
+  it("logs loudly (console.error) when storing the status fails after a successful Stripe refund, without throwing to the caller", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     finalizeRefundRpcMock.mockResolvedValueOnce({
       error: { message: "connection reset", code: "08006" },
@@ -628,7 +659,7 @@ describe("issueRefundForOrder", () => {
 
     expect(result.stripeRefundId).toBe("re_test_abc");
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining("finalize_refund(succeeded) failed"),
+      expect.stringContaining("apply_refund_status(succeeded) failed"),
       expect.objectContaining({ refundId: expect.any(String) }),
     );
 
@@ -686,4 +717,56 @@ describe("getPaymentRefundSummary", () => {
     expect(summary!.remainingRefundableCents).toBe(1500);
     expect(summary!.refunds).toHaveLength(2);
   });
+
+  it.each([
+    ["pending", "pending"],
+    ["requires_action", "pending"],
+    ["succeeded", "succeeded"],
+  ])("stores a %s Stripe refund as %s with its provider id", async (stripeStatus, status) => {
+    stripeRefundsCreateMock.mockResolvedValue({ id: "re_open", status: stripeStatus });
+    const { issueRefundForOrder } = await import("./refund-service");
+
+    const result = await issueRefundForOrder(fakeSupabase() as never, {
+      tenantId: "tenant-1",
+      orderId: "order-1",
+      actorUserId: "user-1",
+      amountCents: 500,
+      reason: "grund",
+      requestToken: "11111111-1111-4111-8111-111111111111",
+    });
+
+    expect(result.status).toBe(status);
+    expect(finalizeRefundRpcMock).toHaveBeenCalledWith("apply_refund_status", {
+      p_refund_id: "refund-1",
+      p_status: status,
+      p_provider_refund_id: "re_open",
+    });
+    expect(recordMenuAdminAuditEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: `payment.refund_${status}` }),
+    );
+  });
+
+  it.each(["failed", "canceled"])(
+    "never reports a %s Stripe refund as succeeded",
+    async (stripeStatus) => {
+      stripeRefundsCreateMock.mockResolvedValue({ id: "re_bad", status: stripeStatus });
+      const { issueRefundForOrder } = await import("./refund-service");
+
+      await expect(
+        issueRefundForOrder(fakeSupabase() as never, {
+          tenantId: "tenant-1",
+          orderId: "order-1",
+          actorUserId: "user-1",
+          amountCents: 500,
+          reason: "grund",
+          requestToken: "11111111-1111-4111-8111-111111111111",
+        }),
+      ).rejects.toThrow(/nicht durchgeführt/);
+
+      expect(updateCalls).toEqual([
+        { id: "refund-1", payload: { status: "failed", stripe_refund_id: "re_bad" } },
+      ]);
+    },
+  );
 });

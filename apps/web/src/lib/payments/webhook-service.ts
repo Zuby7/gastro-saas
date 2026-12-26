@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ChargeModel } from "@/lib/stripe/charge-model";
 import type Stripe from "stripe";
 import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
 import { sendOrderConfirmationEmail } from "@/lib/notifications/order-confirmation-email";
@@ -25,7 +26,7 @@ import { sendOrderConfirmationEmail } from "@/lib/notifications/order-confirmati
  * return a 5xx and let Stripe legitimately retry.
  */
 
-interface OrderRecord {
+export interface OrderRecord {
   id: string;
   tenantId: string;
   status: string;
@@ -33,13 +34,14 @@ interface OrderRecord {
   currency: string;
 }
 
-interface PaymentRecord {
+export interface PaymentRecord {
   id: string;
   tenantId: string;
   orderId: string;
-  stripeCheckoutSessionId: string;
+  stripeCheckoutSessionId: string | null;
   stripePaymentIntentId: string | null;
-  stripeAccountId: string;
+  stripeAccountId: string | null;
+  chargeModel: ChargeModel | null;
   amountCents: number;
   currency: string;
   status: string;
@@ -59,7 +61,10 @@ function lookupError(table: string, error: { message?: string }): Error {
   );
 }
 
-async function fetchOrder(admin: SupabaseClient, orderId: string): Promise<OrderRecord | null> {
+export async function fetchOrder(
+  admin: SupabaseClient,
+  orderId: string,
+): Promise<OrderRecord | null> {
   const { data, error } = await admin
     .from("orders")
     .select("id, tenant_id, status, total_cents, currency")
@@ -95,6 +100,7 @@ function mapPaymentRow(data: {
   stripe_checkout_session_id: string;
   stripe_payment_intent_id: string | null;
   stripe_account_id: string;
+  charge_model: ChargeModel;
   amount_cents: number;
   currency: string;
   status: string;
@@ -106,6 +112,7 @@ function mapPaymentRow(data: {
     stripeCheckoutSessionId: data.stripe_checkout_session_id,
     stripePaymentIntentId: data.stripe_payment_intent_id,
     stripeAccountId: data.stripe_account_id,
+    chargeModel: data.charge_model,
     amountCents: data.amount_cents,
     currency: data.currency,
     status: data.status,
@@ -121,7 +128,7 @@ async function fetchPaymentByCheckoutSessionId(
   const { data, error } = await admin
     .from("payments")
     .select(
-      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status",
+      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, charge_model, amount_cents, currency, status",
     )
     .eq("stripe_checkout_session_id", stripeCheckoutSessionId)
     .maybeSingle();
@@ -136,14 +143,14 @@ async function fetchPaymentByCheckoutSessionId(
   return mapPaymentRow(data);
 }
 
-async function fetchPaymentByPaymentIntentId(
+export async function fetchPaymentByPaymentIntentId(
   admin: SupabaseClient,
   stripePaymentIntentId: string,
 ): Promise<PaymentRecord | null> {
   const { data, error } = await admin
     .from("payments")
     .select(
-      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, amount_cents, currency, status",
+      "id, tenant_id, order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_account_id, charge_model, amount_cents, currency, status",
     )
     .eq("stripe_payment_intent_id", stripePaymentIntentId)
     // Unlike the session id, `stripe_payment_intent_id` has no unique
@@ -217,7 +224,9 @@ function tenantIdentityIsConsistent(params: {
     return false;
   }
 
-  if (eventAccount != null && eventAccount !== payment.stripeAccountId) {
+  if (payment.chargeModel === "direct") {
+    if (!tenantStripeAccountId || eventAccount !== payment.stripeAccountId) return false;
+  } else if (payment.chargeModel !== "destination" || eventAccount != null) {
     return false;
   }
 
@@ -232,7 +241,7 @@ function tenantIdentityIsConsistent(params: {
   return true;
 }
 
-async function flagPaymentForReview(
+export async function flagPaymentForReview(
   admin: SupabaseClient,
   payment: PaymentRecord,
   action:
@@ -264,7 +273,7 @@ async function flagPaymentForReview(
   });
 }
 
-async function markOrderReceived(
+export async function markOrderReceived(
   admin: SupabaseClient,
   params: {
     order: OrderRecord;
@@ -272,6 +281,7 @@ async function markOrderReceived(
     stripeEventId: string;
     stripePaymentIntentId: string | null;
     customerEmail: string | null;
+    auditMetadata?: Record<string, unknown>;
   },
 ): Promise<void> {
   const { order, payment, stripeEventId, stripePaymentIntentId, customerEmail } = params;
@@ -315,7 +325,10 @@ async function markOrderReceived(
     action: "payment_confirmed",
     targetType: "order",
     targetId: order.id,
-    metadata: { stripeEventId, stripeCheckoutSessionId: payment.stripeCheckoutSessionId },
+    metadata: params.auditMetadata ?? {
+      stripeEventId,
+      stripeCheckoutSessionId: payment.stripeCheckoutSessionId,
+    },
   });
 
   // Ticket #40: fire the order-confirmation email only AFTER the order's
@@ -348,13 +361,15 @@ type PaymentFailureReason = "payment_failed" | "checkout_session_expired";
  * `flagged_for_review` payment is never overwritten, whatever this handler
  * read earlier. Throws on a failed write so the event stays reclaimable.
  */
-async function closePendingPayment(
+export async function closePendingPayment(
   admin: SupabaseClient,
   params: {
     order: OrderRecord;
     payment: PaymentRecord;
     stripeEventId: string;
     reason: PaymentFailureReason;
+    /** Replaces the default `{ stripeEventId }` audit metadata (Mollie). */
+    auditMetadata?: Record<string, unknown>;
   },
 ): Promise<void> {
   const { order, payment, stripeEventId, reason } = params;
@@ -376,7 +391,7 @@ async function closePendingPayment(
     action: reason === "checkout_session_expired" ? "payment_session_expired" : "payment_failed",
     targetType: "order",
     targetId: order.id,
-    metadata: { stripeEventId },
+    metadata: params.auditMetadata ?? { stripeEventId },
   });
 }
 
@@ -393,13 +408,15 @@ async function closePendingPayment(
  * open a window in which a concurrent successful checkout marks the order
  * `received` while its payment already reads `failed`.
  */
-async function markOrderCancelledForPaymentFailure(
+export async function markOrderCancelledForPaymentFailure(
   admin: SupabaseClient,
   params: {
     order: OrderRecord;
     payment: PaymentRecord;
     stripeEventId: string;
     reason: PaymentFailureReason;
+    /** Replaces the default `{ stripeEventId }` audit metadata (Mollie). */
+    auditMetadata?: Record<string, unknown>;
   },
 ): Promise<void> {
   const { order } = params;
@@ -469,6 +486,7 @@ async function handleCheckoutSessionCompleted(
     typeof session.metadata?.order_id === "string" ? session.metadata.order_id : null;
 
   if (
+    (payment.chargeModel === "direct" && (!metadataTenantId || !metadataOrderId)) ||
     !tenantIdentityIsConsistent({
       payment,
       tenantStripeAccountId,
@@ -523,16 +541,21 @@ async function handleCheckoutSessionCompleted(
   }
 
   if (session.payment_status !== "paid") {
-    // Async payment method still pending confirmation -- a later
-    // checkout.session.async_payment_succeeded/failed event (out of this
-    // ticket's explicit event set) would resolve it; nothing to do yet.
+    // Not paid (yet). Delayed methods are excluded at session creation; should
+    // one still occur, checkout.session.async_payment_succeeded/failed below
+    // resolve it.
     return;
   }
 
   const eventAmountCents = session.amount_total;
   const eventCurrency = session.currency?.toUpperCase() ?? null;
 
-  if (eventAmountCents !== order.totalCents || eventCurrency !== order.currency) {
+  if (
+    eventAmountCents !== order.totalCents ||
+    eventCurrency !== order.currency ||
+    eventAmountCents !== payment.amountCents ||
+    eventCurrency !== payment.currency
+  ) {
     await flagPaymentForReview(admin, payment, "payment_amount_mismatch_flagged", {
       stripeEventId: event.id,
       stripeCheckoutSessionId: session.id,
@@ -559,15 +582,20 @@ async function handleCheckoutSessionCompleted(
   });
 }
 
-async function handleCheckoutSessionExpired(
+/**
+ * `checkout.session.expired` and `checkout.session.async_payment_failed`: the
+ * session will never be paid.
+ */
+async function handleCheckoutSessionNotPaid(
   admin: SupabaseClient,
   event: Stripe.Event,
+  reason: PaymentFailureReason,
 ): Promise<void> {
   const session = event.data.object as Stripe.Checkout.Session;
 
   const payment = await fetchPaymentByCheckoutSessionId(admin, session.id);
   if (!payment) {
-    console.error("[payments-webhook] no payments row found for expired session", session.id);
+    console.error("[payments-webhook] no payments row found for unpaid session", session.id);
     return;
   }
 
@@ -584,6 +612,7 @@ async function handleCheckoutSessionExpired(
     typeof session.metadata?.order_id === "string" ? session.metadata.order_id : null;
 
   if (
+    (payment.chargeModel === "direct" && (!metadataTenantId || !metadataOrderId)) ||
     !tenantIdentityIsConsistent({
       payment,
       tenantStripeAccountId,
@@ -603,7 +632,7 @@ async function handleCheckoutSessionExpired(
     order,
     payment,
     stripeEventId: event.id,
-    reason: "checkout_session_expired",
+    reason,
   });
 }
 
@@ -665,8 +694,17 @@ export async function handleStripePaymentWebhookEvent(
     case "checkout.session.completed":
       await handleCheckoutSessionCompleted(admin, event);
       return;
+    case "checkout.session.async_payment_succeeded":
+      // Same verified path: it settles only a still-awaiting order whose
+      // identity and amount match, and flags a payment for a cancelled order
+      // (with an audit entry) for manual review.
+      await handleCheckoutSessionCompleted(admin, event);
+      return;
     case "checkout.session.expired":
-      await handleCheckoutSessionExpired(admin, event);
+      await handleCheckoutSessionNotPaid(admin, event, "checkout_session_expired");
+      return;
+    case "checkout.session.async_payment_failed":
+      await handleCheckoutSessionNotPaid(admin, event, "payment_failed");
       return;
     case "payment_intent.payment_failed":
       await handlePaymentIntentPaymentFailed(admin, event);

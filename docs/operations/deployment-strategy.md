@@ -136,11 +136,10 @@ Runbook:
 
 ## Apply migration 2026-11 on the hosted project (issue #205)
 
-The hosted Supabase project is not migrated automatically. Recommended order:
+The hosted Supabase project is not migrated automatically. When to run it relative to the deploy is defined in one place, [Payment release order](#payment-release-order-issues-238-and-195): before the deploy.
 
-1. Deploy the app FIRST. `recordMenuAdminAuditEvent()` calls `record_audit_event()` and falls back to the former direct `audit_logs` insert while the RPC does not exist yet (PostgREST `PGRST202` / Postgres `42883`), so audit logging keeps working in both states.
-2. Run `supabase/migrations/20261121090000_db_hardening_audit_2026_11.sql` once, as a single batch, in the Supabase SQL Editor. The file is additive and idempotent; its header contains the rollback note.
-3. Record the migration so a later `supabase db push` does not re-apply it:
+1. Run `supabase/migrations/20261121090000_db_hardening_audit_2026_11.sql` once, as a single batch, in the Supabase SQL Editor. The file is additive and idempotent; its header contains the rollback note.
+2. Record the migration so a later `supabase db push` does not re-apply it:
 
 ```sql
 insert into supabase_migrations.schema_migrations (version, name)
@@ -149,8 +148,6 @@ on conflict (version) do nothing;
 ```
 
 (The table has the columns `version text primary key`, `statements text[]`, `name text`; `statements` may stay null.)
-
-Note for PR #201 (Mollie): its migration `20260910090000` sorts before `20261121090000`. It must get a later timestamp before it is merged, otherwise `db push` would see an unapplied migration older than the latest applied one.
 
 Verification after running (only the two public guest RPCs may be listed, expected `get_public_legal_page` and `get_public_menu`):
 
@@ -164,14 +161,27 @@ After the migration the transitional fallback in `apps/web/src/lib/audit/record-
 
 Summary of what `main` contains versus what is known to be applied on the hosted systems. Facts that could not be verified from the repository are marked as such.
 
-**Code on `main` (not automatically deployed; no CD pipeline exists):** cookie consent v2 (#162, #163, #166), purge schedule migration and HMAC-salted IP hashes (#164), receipt (#153), online-first checkout (#152), new landing page (#196), audit hardening: security headers and webhook error handling (#204, PR #207) and database hardening (#205, PR #206). The last Worker deployment recorded in these docs is the 2026-10-09 verification (version `41fdbbc1`). Whether a later deploy happened is **unverified**: check with `wrangler deployments list` before assuming the live Worker contains the #204 changes. Open PRs: #201 (PayPal via Mollie, not on `main`) and #208 (performance cleanup).
+**Code on `main` (not automatically deployed; no CD pipeline exists):** cookie consent v2 (#162, #163, #166), purge schedule migration and HMAC-salted IP hashes (#164), receipt (#153), online-first checkout (#152), new landing page (#196), audit hardening: security headers and webhook error handling (#204, PR #207) and database hardening (#205, PR #206). The last Worker deployment recorded in these docs is the 2026-10-09 verification (version `41fdbbc1`). Whether a later deploy happened is **unverified**: check with `wrangler deployments list` before assuming the live Worker contains the #204 changes. Open PRs on that date: #208 (performance cleanup).
 
 **Manual steps still required on the hosted Supabase project (SQL Editor, never automatic):**
 
-1. `20261121090000_db_hardening_audit_2026_11.sql` (#205). Apply AFTER deploying the app: the audit helper `recordMenuAdminAuditEvent()` falls back to the old direct insert while `record_audit_event()` does not exist. Run the whole file as one batch, then insert the version into `supabase_migrations.schema_migrations` (SQL in "Apply migration 2026-11" above) and run the anon-privilege verification query.
+1. `20261121090000_db_hardening_audit_2026_11.sql` (#205). For the order relative to the deploy see "Payment release order" below. Run the whole file as one batch, then insert the version into `supabase_migrations.schema_migrations` (SQL in "Apply migration 2026-11" above) and run the anon-privilege verification query.
 2. pg_cron schedule from `20260906170000_schedule_analytics_attempt_purge.sql` (#164, issue still open with `status:blocked-on-external`). Treated as **still pending**, not verified: check `select jobname, schedule from cron.job;`. Prerequisite order: `IP_HASH_SECRET` Worker secret, deploy, then the SQL.
 3. Any migration between `20260820090000` and the latest that is missing on the hosted project: compare the repo's `supabase/migrations` list with `supabase_migrations.schema_migrations` (the table can be read in the SQL Editor, not via REST).
-4. PR #201 (Mollie): its migration `20260910090000` sorts before `20261121090000` and must be renamed to a later timestamp before merge; its Worker secrets and the ADR-0004 setup are applied only after that PR is merged and deployed.
-5. `20261122090000_rate_limit_cart_scope.sql` (#210). Order against the app deploy does not matter: until it is applied the new-cart limit fails open (logged) and carts keep working.
+4. `20261122090000_rate_limit_cart_scope.sql` (#210). Order against the app deploy does not matter: until it is applied the new-cart limit fails open (logged) and carts keep working.
 
 **Still open operationally:** CD pipeline for the Worker, Sentry (#89), migration-drift check in `/release-check`, Accounts v2 evaluation, `CLOUDFLARE_API_TOKEN` rotation, static CSP still contains `unsafe-inline` (nonce follow-up, see [code-health.md](../development/code-health.md)).
+
+## Payment release order (issues #238 and #195)
+
+One manual order for the hosted project. Run each file as a whole batch in the SQL Editor (skipping those already recorded in `supabase_migrations.schema_migrations`) and record each version there, as shown for `20261121090000` above.
+
+1. `20261121090000_db_hardening_audit_2026_11.sql`
+2. `20261122090000_rate_limit_cart_scope.sql`
+3. `20261226090000_stripe_direct_charges.sql`
+4. `20261226100000_mollie_connect_paypal.sql`
+5. `20261227090000_refund_lifecycle.sql`
+6. Deploy the application.
+7. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
+
+The previously deployed code runs on the new schema. The new code does **not** run on the old schema, so never deploy before the migrations.

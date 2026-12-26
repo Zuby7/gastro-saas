@@ -35,6 +35,44 @@ describe("OrderBoard", () => {
     expect(link).toHaveTextContent("Details und Erstattung");
   });
 
+  it("does not offer payment links or totals to kitchen staff without payments.read", () => {
+    render(
+      <OrderBoard
+        initialOrders={[{ ...ORDER, totalCents: null }]}
+        initialHasMore={false}
+        canManageOrders
+      />,
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/€/)).toBeNull();
+    expect(screen.getByText("Bezahlt")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Annehmen/ })).toBeVisible();
+  });
+
+  it("separates history and resets the status filter when switching views", () => {
+    render(
+      <OrderBoard
+        initialOrders={[
+          ORDER,
+          { ...ORDER, id: "cancel", customerName: "Leo", status: "cancelled" },
+        ]}
+        timeZone="Europe/Berlin"
+        initialHasMore={false}
+        canManageOrders
+      />,
+    );
+    expect(screen.getByText("11:00")).toBeVisible();
+    expect(screen.getByText(/18,50/)).toBeVisible();
+    expect(screen.queryByText("Leo")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Bestellstatus"), { target: { value: "preparing" } });
+    expect(screen.queryByText("Erika Muster")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Verlauf/ }));
+    expect(screen.getByText("Leo")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Bestellung von Leo/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Offen/ }));
+    expect(screen.getByText("Erika Muster")).toBeVisible();
+  });
+
   it("shows the server's German error text and disables only the pending order's buttons", async () => {
     let resolveAction: (value: { error: string }) => void = () => {};
     transitionOrderStatusAction.mockReturnValue(
@@ -51,6 +89,22 @@ describe("OrderBoard", () => {
     resolveAction({ error: "Der Bestellstatus konnte nicht geändert werden." });
     expect(await screen.findByRole("alert")).toHaveTextContent("nicht geändert");
     await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it("keeps long table labels and names intact, even with an invalid profile timezone", () => {
+    const customerName = "Müller-Schmidt".repeat(5);
+    const tableIdentifier = "Wintergarten rechts hinten";
+    render(
+      <OrderBoard
+        initialOrders={[{ ...ORDER, customerName, tableIdentifier, fulfillmentType: "table" }]}
+        timeZone="invalid"
+        initialHasMore={false}
+        canManageOrders
+      />,
+    );
+    expect(screen.getByText(customerName)).toBeVisible();
+    expect(screen.getByText("Tisch " + tableIdentifier)).toBeVisible();
+    expect(screen.getByText("11:00")).toBeVisible();
   });
 
   it("falls back to a German message when the action throws", async () => {

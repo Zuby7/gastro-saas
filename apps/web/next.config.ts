@@ -60,7 +60,7 @@ function buildContentSecurityPolicy(): string {
     // Connect onboarding). With JavaScript enabled that is a plain
     // navigation, but the no-JS form fallback answers the POST with a 303,
     // and browsers enforce form-action on that redirect target too.
-    "form-action 'self' https://checkout.stripe.com https://connect.stripe.com",
+    "form-action 'self' https://checkout.stripe.com https://connect.stripe.com https://www.mollie.com/checkout/ https://www.paypal.com",
     "object-src 'none'",
   ].join("; ");
 }

@@ -7,7 +7,8 @@ import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permi
 import { getCurrentMembership } from "@/lib/tenant/current-membership";
 import { recordMenuAdminAuditEvent } from "@/lib/audit/record-menu-admin-audit-event";
 import { createStripeClient } from "@/lib/stripe/client";
-import { createExpressAccount, createOnboardingAccountLink } from "@/lib/stripe/connect";
+import { createConnectedAccount, createOnboardingAccountLink } from "@/lib/stripe/connect";
+import type { ChargeModel } from "@/lib/stripe/charge-model";
 
 export interface PaymentsOnboardingFormState {
   error?: string;
@@ -54,9 +55,16 @@ export async function startStripeOnboardingAction(
 
   const { data: existing } = await supabase
     .from("payment_accounts")
-    .select("stripe_account_id")
+    .select("stripe_account_id, disconnected_at")
     .eq("tenant_id", membership.tenantId)
-    .maybeSingle<{ stripe_account_id: string }>();
+    .maybeSingle<{ stripe_account_id: string; disconnected_at?: string | null }>();
+
+  if (existing?.disconnected_at) {
+    return {
+      error:
+        "Die Verbindung wurde in Ihrem Stripe-Konto getrennt. Bitte wenden Sie sich an den Support.",
+    };
+  }
 
   const stripe = createStripeClient();
   let accountId = existing?.stripe_account_id ?? null;
@@ -82,7 +90,7 @@ export async function startStripeOnboardingAction(
     const { error: provisionError } = await admin
       .from("payment_accounts")
       .upsert(
-        { tenant_id: membership.tenantId, created_by_user_id: user.id },
+        { tenant_id: membership.tenantId, created_by_user_id: user.id, charge_model: "direct" },
         { onConflict: "tenant_id", ignoreDuplicates: true },
       );
 
@@ -105,25 +113,33 @@ export async function startStripeOnboardingAction(
     // previous attempt already recorded a real `stripe_account_id` here (for
     // example another in-flight request that finished first), reuse it
     // instead of calling `stripe.accounts.create()` again at all.
-    const { data: reconciled } = await admin
+    const { data: reconciled, error: readError } = await admin
       .from("payment_accounts")
-      .select("stripe_account_id")
+      .select("stripe_account_id, charge_model")
       .eq("tenant_id", membership.tenantId)
-      .maybeSingle<{ stripe_account_id: string | null }>();
+      .maybeSingle<{ stripe_account_id: string | null; charge_model: ChargeModel }>();
+
+    if (readError || !reconciled || !["direct", "destination"].includes(reconciled.charge_model)) {
+      return {
+        error: "Das Stripe-Konto konnte nicht geprüft werden. Bitte versuchen Sie es erneut.",
+      };
+    }
 
     if (reconciled?.stripe_account_id) {
       accountId = reconciled.stripe_account_id;
     } else {
       // Phase 2: create (or, on retry within Stripe's idempotency window,
-      // idempotently re-fetch) the Stripe Express account. The idempotency
+      // idempotently re-fetch) the Stripe account. The idempotency
       // key is derived from `tenant_id` -- this table's primary key and the
       // provisioning row's stable identifier -- so a retry shortly after
       // phase 3 fails below reuses the exact same Stripe account instead of
       // orphaning a new one.
-      const account = await createExpressAccount(
+      const chargeModel = reconciled.charge_model;
+      const prefix = chargeModel === "direct" ? "stripe-direct-account" : "stripe-express-account";
+      const account = await createConnectedAccount(
         stripe,
-        { tenantId: membership.tenantId, email: user.email },
-        { idempotencyKey: `stripe-express-account:${membership.tenantId}` },
+        { tenantId: membership.tenantId, email: user.email, chargeModel },
+        { idempotencyKey: `${prefix}:${membership.tenantId}` },
       );
       accountId = account.id;
 

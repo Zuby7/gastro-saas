@@ -76,7 +76,7 @@ _Abbildung 4: Der Warenkorb mit Mengen-Knöpfen._
 
 ![Kasse auf dem Handy mit der Liste der bestellten Artikel, den Feldern Name, Telefonnummer, Hinweis, Auswahl Abholung oder Tisch, Häkchen für AGB und Datenschutz und dem Knopf "Weiter zur Zahlung"](img/23-gast-kasse.png)
 
-_Abbildung 5: Die Kasse. Sie listet die Artikel auf. Welche Zahlarten angeboten werden, hängt von den Einstellungen bei Stripe ab. PayPal wird derzeit **nicht** angeboten (siehe [Häufige Fragen](#10-häufige-fragen))._
+_Abbildung 5: Die Kasse. Sie listet die Artikel auf. Welche Zahlarten angeboten werden, hängt von den Einstellungen bei Stripe ab. PayPal ist nach Verbindung mit Mollie im Testmodus verfügbar (siehe [Häufige Fragen](#10-häufige-fragen))._
 
 ### Schritt 5: Bezahlen
 
@@ -222,11 +222,13 @@ _Abbildung 10: Die Speisekarte in der Verwaltung. Im Bild ist der Entwurf noch l
 
 ### Bestellungen
 
-![Bestell-Dashboard mit Spalten Neu, Angenommen, In Zubereitung, Fertig und Abgeschlossen, jeweils mit Bestellkarten und dem Link "Details und Erstattung"](img/03-bestellungen.png)
+![Offene Bestellungen mit Statusfilter und den vier Stationen von Neu bis Fertig](img/03-bestellungen.png)
 
-_Abbildung 11: Das Bestell-Dashboard. Die Karten sind Test-Bestellungen. Der Link "Details und Erstattung" steht auf jeder Karte. Die Spalte "Storniert" ist im Bild ausgeblendet._
+_Abbildung 11: Die Ansicht „Offen“ im Demo-Restaurant. Die Ansicht „Verlauf“ enthält abgeschlossene und stornierte Bestellungen._
 
-**Wofür?** Die Live-Übersicht für Küche und Service. Jede Bestellung ist eine Karte. Die Spalten zeigen den Stand: **Neu, Angenommen, In Zubereitung, Fertig, Abgeschlossen, Storniert**. Auf jeder Karte stehen Name, Uhrzeit, Art (Abholung oder Tisch), Betrag und der Zahlungsstand. Ein Link **Details und Erstattung** auf jeder Karte öffnet die Detailseite der Bestellung (siehe [Rückerstattungen](#rückerstattungen)).
+**Wofür?** Küche und Service sehen unter **Offen** die Stationen **Neu**, **Angenommen**, **In Zubereitung** und **Fertig**. Auf kleinen Bildschirmen stehen die Stationen untereinander. Über den Filter **Alle Status** können Sie eine Station auswählen. Beim Wechsel zu **Verlauf** wird der Filter zurückgesetzt.
+
+Die Karten zeigen Tisch oder Abholung, Uhrzeit, Name, Datum und Zahlungsstand. Nur mit Leserecht für Zahlungen sehen Sie den Betrag und den Link **Details und Erstattung**. Für eine [Rückerstattung](#rückerstattungen) brauchen Sie ein zusätzliches Recht. Die Zähler beziehen sich auf die geladenen Bestellungen. Über **Ältere Bestellungen laden** erweitern Sie die Liste.
 
 **So geht's:**
 
@@ -247,6 +249,8 @@ Der Gast sieht jeden Schritt auf seinem Bestellstatus.
 ![Zahlungen mit Hinweis auf den Testmodus und dem Stripe-Verbindungsstatus "Aktiv", Zahlungen möglich "Ja", Auszahlungen möglich "Ja"](img/04-zahlungen.png)
 
 _Abbildung 12: Die Seite Zahlungen im Testmodus._
+
+**Neue Verbindungen:** Sie erhalten ein eigenes vollständiges Stripe-Dashboard. Dort sehen Sie Ihre Zahlungen und Gebühren und bearbeiten Rückbuchungen selbst. Bestehende Express-Verbindungen bleiben unverändert. Im Testmodus verwenden Sie nur Testdaten. Es fließt kein echtes Geld.
 
 **Wofür?** Hier verbinden Sie Ihr Restaurant mit dem Zahlungsdienst Stripe und sehen, ob Zahlungen und Auszahlungen möglich sind.
 
@@ -453,7 +457,9 @@ Bricht ein Gast bei Stripe ab, kann er auf seiner Bestellstatus-Seite mit **Erne
 
 ### Zahlarten und PayPal
 
-Angeboten wird, was Stripe für Ihr Konto freigibt (zum Beispiel Karte). **PayPal wird nicht angeboten.** Stripe unterstützt PayPal bei Zahlungen direkt an Ihr Restaurant nicht. Eine Lösung über einen anderen Zahlungsdienst ist in Arbeit, aber **noch nicht verfügbar**.
+Angeboten wird, was Stripe für Ihr Konto freigibt und sofort bestätigt (zum Beispiel Karte, Apple Pay oder Klarna). Zahlarten wie Lastschrift oder Überweisung, deren Bestätigung Tage dauern kann, werden nicht angeboten. **PayPal** erscheint nur, wenn der Inhaber unter Zahlungen das eigene Mollie-Konto verbunden und dort PayPal aktiviert hat. Im Testmodus wird kein Geld abgebucht. Gäste, die mit PayPal bezahlen, erhalten **keine Bestätigungs-E-Mail**; sie sehen Status und Beleg auf ihrer Bestellstatus-Seite.
+
+Eine Rückerstattung kann eine Weile "In Bearbeitung" sein. Sie gilt erst als erstattet, wenn dort "Erfolgreich" steht. Rückerstattungen, die Sie direkt in Ihrem Stripe-Konto auslösen, erscheinen ebenfalls bei der Bestellung. Trennen Sie die Verbindung in Stripe, sind keine Online-Zahlungen mit Stripe mehr möglich.
 
 ---
 
@@ -508,7 +514,7 @@ Barrierefreiheit heißt: Die Seiten sollen auch für Menschen nutzbar sein, die 
 Eine Bestellung gilt erst als bezahlt, wenn Stripe die Zahlung bestätigt hat. Warten Sie einen Moment. Bitten Sie den Gast, seinen Bestellstatus zu öffnen. Steht dort noch "Zahlung ausstehend", ist die Zahlung nicht bestätigt. Wenden Sie sich im Zweifel an die Hilfe.
 
 **2. Ein Gast zahlt nicht. Die Bestellung steht auf "Zahlung offen" oder "Nicht bezahlt".**
-Solche Bestellungen bereiten Sie **nicht** zu. Im Dashboard sehen Sie sie in der Spalte "Storniert" mit dem Kennzeichen "Nicht bezahlt" oder "Zahlung offen". (Die Spalte ist in Abbildung 11 ausgeblendet.)
+Solche Bestellungen bereiten Sie **nicht** zu. Im Dashboard finden Sie sie unter **Verlauf** bei **Storniert** mit dem Kennzeichen „Nicht bezahlt“ oder „Zahlung offen“.
 
 **2a. Ein Gast hat bei Stripe abgebrochen. Was tun?**
 Nichts. Der Gast sieht auf seiner Bestellstatus-Seite "Zahlung abgebrochen" und kann mit **Erneut bezahlen** weiterzahlen, solange die Frist von etwa 30 Minuten läuft. Danach muss er neu bestellen. Die nicht bezahlte Bestellung wird automatisch storniert.
@@ -544,7 +550,7 @@ Ja. Jede Bestellung ist unabhängig. Der Gast sieht den Status jeder Bestellung 
 Dazu enthält diese Anleitung keine Angaben. Zahlungsgebühren fallen bei Stripe an, sobald echtes Geld fließt. Fragen Sie vor dem Echtbetrieb nach den genauen Konditionen.
 
 **11a. Gibt es PayPal?**
-Nein. Stripe unterstützt PayPal bei Zahlungen direkt an Ihr Restaurant nicht. Eine Lösung über einen anderen Zahlungsdienst ist in Arbeit, aber **noch nicht verfügbar**.
+Ja, im Testmodus über Mollie Connect. Aktivieren Sie PayPal im Mollie-Dashboard und verbinden Sie das Konto unter Zahlungen. Für die Anbindung muss die Plattform zuvor bei Mollie eingerichtet sein.
 
 **12. Kann ich Lieferando oder Wolt anbinden?**
 Nein. Eine solche Anbindung gibt es **nicht**. Die Seite Integrationen ist nur ein Test (siehe [Integrationen](#integrationen)).
@@ -556,7 +562,7 @@ Prüfen Sie, ob Sie den Code unter **QR-Code** mit dem richtigen Restaurant erze
 Sie haben vermutlich noch nicht **veröffentlicht**. Öffnen Sie die Speisekarte, führen Sie die Qualitätsprüfung aus und klicken Sie auf **Veröffentlichen**.
 
 **15. Bekommt der Gast eine Bestätigung per E-Mail?**
-Die Anwendung ist für eine Bestätigungs-E-Mail vorbereitet. Verlassen Sie sich im Testbetrieb nicht darauf. Der Gast sieht seinen Status immer auf der Bestellstatus-Seite.
+Die Anwendung ist für eine Bestätigungs-E-Mail vorbereitet. Verlassen Sie sich im Testbetrieb nicht darauf. Bei Zahlungen mit PayPal wird keine E-Mail verschickt. Der Gast sieht seinen Status immer auf der Bestellstatus-Seite.
 
 ---
 

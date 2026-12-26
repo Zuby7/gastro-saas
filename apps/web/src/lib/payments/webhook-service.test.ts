@@ -27,6 +27,7 @@ interface FakePayment {
   stripe_checkout_session_id: string;
   stripe_payment_intent_id: string | null;
   stripe_account_id: string;
+  charge_model: string;
   amount_cents: number;
   currency: string;
   status: string;
@@ -59,6 +60,7 @@ function resetState() {
       stripe_checkout_session_id: "cs_test_abc",
       stripe_payment_intent_id: "pi_test_abc",
       stripe_account_id: "acct_123",
+      charge_model: "destination",
       amount_cents: 2599,
       currency: "EUR",
       status: "pending",
@@ -512,6 +514,55 @@ describe("handleStripePaymentWebhookEvent -- payment_intent.payment_failed", () 
   });
 });
 
+describe("handleStripePaymentWebhookEvent -- delayed payment methods", () => {
+  const asyncEvent = (type: string, overrides: Record<string, unknown> = {}) =>
+    ({ ...checkoutSessionCompletedEvent(overrides), type }) as Stripe.Event;
+
+  it("settles a still awaiting order through the verified path on async_payment_succeeded", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_succeeded"),
+    );
+    expect(state.payment!.status).toBe("paid");
+    expect(state.order!.status).toBe("received");
+  });
+
+  it("flags a late async success for a cancelled order for review, with an audit entry", async () => {
+    state.order!.status = "cancelled";
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_succeeded"),
+    );
+    expect(state.payment!.status).toBe("flagged_for_review");
+    expect(recordOrderAuditEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: "payment_after_order_cancelled_flagged" }),
+    );
+  });
+
+  it("flags an async success with a wrong amount instead of marking the order paid", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_succeeded", { amount_total: 1 }),
+    );
+    expect(state.payment!.status).toBe("flagged_for_review");
+    expect(orderStatusEventInserts).toHaveLength(0);
+  });
+
+  it("cancels the awaiting order and fails the payment on async_payment_failed", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_failed", { payment_status: "unpaid" }),
+    );
+    expect(state.order!.status).toBe("cancelled");
+    expect(state.payment!.status).toBe("failed");
+  });
+});
+
 describe("handleStripePaymentWebhookEvent -- unhandled event types", () => {
   it("is a no-op for event types this handler does not understand", async () => {
     const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
@@ -528,5 +579,42 @@ describe("handleStripePaymentWebhookEvent -- unhandled event types", () => {
 
     expect(orderStatusEventInserts).toHaveLength(0);
     expect(recordOrderAuditEventMock).not.toHaveBeenCalled();
+  });
+});
+describe("direct charge scope", () => {
+  beforeEach(() => {
+    state.payment!.charge_model = "direct";
+  });
+  it.each(["acct_other", undefined])("refuses a missing or foreign account %s", async (account) => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      { ...checkoutSessionCompletedEvent(), account } as Stripe.Event,
+    );
+    expect(state.payment!.status).toBe("flagged_for_review");
+    expect(orderStatusEventInserts).toHaveLength(0);
+  });
+  it.each([
+    { amount_total: 1 },
+    { currency: "usd" },
+    { metadata: {} },
+    { metadata: { tenant_id: "other", order_id: "order-1" } },
+  ])("refuses invalid amount, currency or metadata %j", async (override) => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(makeAdmin() as never, {
+      ...checkoutSessionCompletedEvent(override),
+      account: "acct_123",
+    });
+    expect(state.payment!.status).toBe("flagged_for_review");
+    expect(orderStatusEventInserts).toHaveLength(0);
+  });
+  it("applies a matching paid session exactly once", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    const event = { ...checkoutSessionCompletedEvent(), account: "acct_123" };
+    const admin = makeAdmin();
+    await handleStripePaymentWebhookEvent(admin as never, event);
+    await handleStripePaymentWebhookEvent(admin as never, event);
+    expect(orderStatusEventInserts).toHaveLength(1);
+    expect(state.payment!.status).toBe("paid");
   });
 });

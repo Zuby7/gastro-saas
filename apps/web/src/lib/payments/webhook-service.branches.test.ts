@@ -51,6 +51,7 @@ function reset() {
       stripe_checkout_session_id: "cs_test_abc",
       stripe_payment_intent_id: "pi_test_abc",
       stripe_account_id: "acct_123",
+      charge_model: "destination",
       amount_cents: 2599,
       currency: "EUR",
       status: "pending",

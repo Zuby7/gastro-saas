@@ -2,6 +2,7 @@
 
 import { usePreservedFormAction } from "@/lib/forms/use-preserved-form-action";
 import { useActionState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { ArchiveButton } from "./archive-button";
 import {
   archiveCategoryAction,
@@ -23,7 +24,7 @@ export function CategoryRow({ id, name }: { id: string; name: string }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-200 bg-surface-secondary p-2">
-      <form {...renameFormAction} className="flex items-center gap-2">
+      <form {...renameFormAction} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="categoryId" value={id} />
         <label htmlFor={`category-name-${id}`} className="sr-only">
           Kategoriename
@@ -32,12 +33,12 @@ export function CategoryRow({ id, name }: { id: string; name: string }) {
           id={`category-name-${id}`}
           name="name"
           defaultValue={name}
-          className="rounded-md border border-neutral-300 px-2 py-1 text-foreground"
+          className="min-h-10 flex-auto rounded-md border border-neutral-300 px-2 py-1 text-foreground"
         />
         <button
           type="submit"
           disabled={renamePending}
-          className="rounded-md border border-neutral-300 px-2 py-1 text-sm font-medium text-foreground"
+          className="min-h-10 rounded-md border border-neutral-300 px-2 py-1 text-sm font-medium text-foreground"
         >
           Umbenennen
         </button>
@@ -49,9 +50,10 @@ export function CategoryRow({ id, name }: { id: string; name: string }) {
         <button
           type="submit"
           aria-label={`${name} nach oben verschieben`}
-          className="rounded-md border border-neutral-300 px-2 py-1 text-sm text-foreground"
+          title="Nach oben verschieben"
+          className="grid size-11 place-items-center rounded-md border border-neutral-300 text-foreground"
         >
-          ↑
+          <ArrowUp size={17} aria-hidden="true" />
         </button>
       </form>
       <form action={moveFormAction}>
@@ -60,9 +62,10 @@ export function CategoryRow({ id, name }: { id: string; name: string }) {
         <button
           type="submit"
           aria-label={`${name} nach unten verschieben`}
-          className="rounded-md border border-neutral-300 px-2 py-1 text-sm text-foreground"
+          title="Nach unten verschieben"
+          className="grid size-11 place-items-center rounded-md border border-neutral-300 text-foreground"
         >
-          ↓
+          <ArrowDown size={17} aria-hidden="true" />
         </button>
       </form>
 

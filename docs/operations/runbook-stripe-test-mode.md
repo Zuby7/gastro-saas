@@ -1,6 +1,6 @@
 # Runbook: Stripe test mode, end to end
 
-Scope: set up and verify Stripe Connect payments in **test mode** locally and on the deployed Worker. Account model: [ADR-0002](../architecture/adr/0002-stripe-connect-account-model.md) (Express accounts, destination charges with `on_behalf_of`, no application fee). Rules: `.claude/rules/payments.md`. History of the first real setup: [deployment-strategy.md](deployment-strategy.md) ("Stripe test-mode go-live"). Problems: [troubleshooting.md](troubleshooting.md).
+Scope: set up and verify Stripe Connect payments in **test mode** locally and on the deployed Worker. Models: [direct charges](../architecture/adr/0005-stripe-direct-charges.md) for new restaurants, [destination charges](../architecture/adr/0002-stripe-connect-account-model.md) for existing ones. Rules: `.claude/rules/payments.md`. History of the first real setup: [deployment-strategy.md](deployment-strategy.md) ("Stripe test-mode go-live"). Problems: [troubleshooting.md](troubleshooting.md).
 
 ## Forbidden
 
@@ -18,24 +18,24 @@ Scope: set up and verify Stripe Connect payments in **test mode** locally and on
 
 ## 2. Accounts v1 support toggle
 
-New Stripe platforms have `POST /v1/accounts` disabled by default ("Stripe no longer recommends Accounts v1"). Onboarding uses `type: "express"` via the v1 API, so enable it once per platform in test mode: Dashboard -> Settings -> Account features -> **"Support für Accounts v1"** (English UI: support for Accounts v1). Without it, tenant onboarding fails with an error from `accounts.create`. Follow-up before any production activation: evaluate migrating to the Accounts v2 API.
+New Stripe platforms have `POST /v1/accounts` disabled by default ("Stripe no longer recommends Accounts v1"). Onboarding uses controller properties via the v1 API, so enable it once per platform in test mode: Dashboard -> Settings -> Account features -> **"Support für Accounts v1"** (English UI: support for Accounts v1). Without it, tenant onboarding fails with an error from `accounts.create`. Follow-up before any production activation: evaluate migrating to the Accounts v2 API.
 
 ## 3. Webhooks (two endpoints, two secrets)
 
 Two distinct endpoints, each with its own signing secret. They are not interchangeable.
 
-| Endpoint path                  | Env var                         | Events                                                                                    | Notes                                                                |
-| ------------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `/api/webhooks/stripe`         | `STRIPE_WEBHOOK_SECRET`         | `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed` | Platform-account events (destination charges)                        |
-| `/api/webhooks/stripe-connect` | `STRIPE_CONNECT_WEBHOOK_SECRET` | `account.updated`                                                                         | Create it as a **Connect** endpoint ("events on connected accounts") |
+| Endpoint path                  | Env var                         | Events                                                                                                                                                                                                                                                                                      | Notes                                                                |
+| ------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `/api/webhooks/stripe`         | `STRIPE_WEBHOOK_SECRET`         | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.payment_failed`, `charge.refunded`, `refund.updated`, `refund.failed`                                                        | Platform-account events (destination charges)                        |
+| `/api/webhooks/stripe-connect` | `STRIPE_CONNECT_WEBHOOK_SECRET` | `account.updated`, `account.application.deauthorized`, `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.payment_failed`, `charge.refunded`, `refund.updated`, `refund.failed` | Create it as a **Connect** endpoint ("events on connected accounts") |
 
 Deployed: Dashboard -> Developers -> Webhooks -> add endpoint `https://<NEXT_PUBLIC_APP_URL host>/api/webhooks/stripe` (and the `stripe-connect` one), copy each `whsec_...`, then `wrangler secret put STRIPE_WEBHOOK_SECRET` and `wrangler secret put STRIPE_CONNECT_WEBHOOK_SECRET`. If the public URL changes (custom domain), update both endpoints in the same change.
 
 Local with Stripe CLI (each command prints its own `whsec_...` to put in `apps/web/.env.local`):
 
 ```bash
-stripe listen --events checkout.session.completed,checkout.session.expired,payment_intent.payment_failed --forward-to localhost:3000/api/webhooks/stripe
-stripe listen --events account.updated --forward-to localhost:3000/api/webhooks/stripe-connect
+stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,payment_intent.payment_failed,charge.refunded,refund.updated,refund.failed --forward-to localhost:3000/api/webhooks/stripe
+stripe listen --events account.updated,account.application.deauthorized,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,payment_intent.payment_failed,charge.refunded,refund.updated,refund.failed --forward-connect-to localhost:3000/api/webhooks/stripe-connect
 ```
 
 Both routes verify the signature against the raw body and deduplicate by event id (`payment_webhook_events`, `claim_payment_webhook_event()`); duplicates return 200 with `duplicate: true`. A transient database error during processing makes the route answer 5xx and leaves the event claimable again, so Stripe retries it (since #204); only a genuinely missing order/payment row is treated as "not found" and acknowledged.
@@ -46,13 +46,13 @@ Both routes verify the signature against the raw body and deduplicate by event i
 
 ## 5. Connect onboarding of a tenant
 
-1. Sign in as Owner (or any role with `payments.connect`), open `/account/payments`, start onboarding. The server creates an Express account (`country: DE`, `card_payments` and `transfers` capabilities, `metadata.tenant_id`) and a Stripe-hosted Account Link, then redirects.
+1. Sign in as Owner (or any role with `payments.connect`), open `/account/payments`, start onboarding. The server creates a full-dashboard connected account (`country: DE`, `card_payments` and `transfers` capabilities, `metadata.tenant_id`) and a Stripe-hosted Account Link, then redirects.
 2. Complete the hosted form. In test mode use Stripe's "use test data" path.
 3. Stripe sends `account.updated` to the Connect endpoint; `apply_connect_account_snapshot()` updates `payment_accounts` (`pending` / `restricted` / `enabled`, `charges_enabled`, `payouts_enabled`). The return page (`/account/payments/return`) also re-fetches the account from Stripe server-side and updates the row, because Stripe does not guarantee verification is finished at redirect time; it never trusts query parameters. Checkout is refused (`isTenantChargeReady`) until `charges_enabled` is true.
 
-**Idempotency-key caveat.** Account creation sends `Idempotency-Key: stripe-express-account:<tenantId>`. Stripe caches the response for 24 hours, **including an error response**. If creation failed (e.g. Accounts v1 not yet enabled) and you fix the cause, retries within 24 hours replay the cached error. Workaround used so far: create the Express account in the Dashboard/API with a different key and write its id into `payment_accounts.stripe_account_id` via the SQL editor, or wait 24 hours. Open follow-up: do not reuse a key whose cached outcome was an error.
+**Idempotency-key caveat.** Account creation sends `Idempotency-Key: stripe-direct-account:<tenantId>` (legacy provisioning: `stripe-express-account:<tenantId>`). Stripe caches the response for 24 hours, **including an error response**. If creation failed (e.g. Accounts v1 not yet enabled) and you fix the cause, retries within 24 hours replay the cached error. Wait for expiry and verify the account before retrying. Open follow-up: do not reuse a key whose cached outcome was an error.
 
-**Express versus custom test account for the demo tenant.** Express accounts cannot be pre-filled via the API, so completing hosted onboarding is manual. The hosted demo tenant (`trattoria-da-mario`) instead points at a fully enabled Stripe **custom** test account created for testing. Real tenants always use Express onboarding. Hosted `payment_accounts` rows must not contain fake ids (see Forbidden).
+**Express versus custom test account for the demo tenant.** Express accounts cannot be pre-filled via the API, so completing hosted onboarding is manual. The hosted demo tenant (`trattoria-da-mario`) instead points at a fully enabled Stripe **custom** test account created for testing. Do not switch existing accounts in place. Apply the migration and enable Connect payment events before new onboarding. Check direct sessions and refunds in the restaurant dashboard, legacy sessions and refunds on the platform. Both endpoints reject live events. Hosted `payment_accounts` rows must not contain fake ids (see Forbidden).
 
 ## 6. Test cards
 
@@ -64,7 +64,7 @@ Any future expiry, any CVC, any postcode:
 | `4000 0000 0000 0002` | Declined                          |
 | `4000 0025 0000 3155` | Requires 3D Secure authentication |
 
-> **PayPal is not available** for Connect payments in this setup (checked 2026-10-09 against the Stripe test account). Stripe answers a Checkout Session with PayPal + Connect with `Your Stripe account currently does not support Connect payments with PayPal` (platform eligibility, https://docs.stripe.com/payments/paypal#connect), and PayPal + `on_behalf_of` with `on_behalf_of cannot be used with the paypal payment method`. PayPal works only on the platform account itself. According to the Stripe docs (read 2026-12-25), PayPal with Connect is reserved for approved marketplaces and is not available to platforms that onboard other businesses to accept payments directly, so applying for access is not a path for this product (see [ADR-0005](../architecture/adr/0005-stripe-direct-charges.md) and issue #193). PayPal through Mollie Connect (restaurant is the merchant, no Stripe involvement) is tracked in #195 (open PR #201, not on `main`). The checkout therefore advertises only card, Klarna and other methods Stripe offers dynamically (Apple Pay, Link, Amazon Pay, bank methods).
+> **PayPal is not available** for Connect payments in this setup (checked 2026-10-09 against the Stripe test account). Stripe answers a Checkout Session with PayPal + Connect with `Your Stripe account currently does not support Connect payments with PayPal` (platform eligibility, https://docs.stripe.com/payments/paypal#connect), and PayPal + `on_behalf_of` with `on_behalf_of cannot be used with the paypal payment method`. PayPal works only on the platform account itself. According to the Stripe docs (read 2026-12-25), PayPal with Connect is reserved for approved marketplaces and is not available to platforms that onboard other businesses to accept payments directly, so applying for access is not a path for this product (see [ADR-0005](../architecture/adr/0005-stripe-direct-charges.md) and issue #193). PayPal runs through Mollie Connect instead (restaurant is the merchant, no Stripe involvement), see [PayPal via Mollie Connect](runbook-mollie-paypal.md). The checkout therefore advertises only card, Klarna and other methods Stripe offers dynamically (Apple Pay, Link, Amazon Pay, bank methods).
 
 ## 7. Verify the payment path (manual end-to-end check)
 
@@ -75,7 +75,7 @@ There is no automated Stripe e2e test (Playwright covers only register/login). V
 3. Stripe redirects to `/r/<slug>/orders/<token>?checkout=success`. Within seconds the page shows "Bestellung eingegangen" once the webhook was processed. Before that it shows the awaiting-payment state: the redirect alone changes nothing.
 4. The receipt link (`/beleg`) appears for the paid order.
 5. In the database: `payments.status = 'paid'`, `orders.status = 'received'`, one row in `payment_webhook_events` with `processed_at` set. In the staff dashboard `/account/orders` the order shows up.
-6. Refund check: as a role with `payments.refund`, refund the order from `/account/orders/<id>`; `refunds.status` becomes `succeeded`.
+6. Refund check: as a role with `payments.refund`, refund the order from `/account/orders/<id>`; `refunds.status` becomes `succeeded` (or stays `pending`, shown as "In Bearbeitung", until Stripe reports the final status). Also refund once directly in the Stripe Dashboard: the refund must appear on the order page exactly once.
 7. Negative checks worth doing after changes to payment code: decline card (order stays `awaiting_payment`, then cancelled by the timeout sweep after 30 minutes), replay a webhook with the Dashboard "resend" (returns `duplicate: true`), send a request with a bad signature (400). Delivery log shows 5xx for an event: Stripe retries automatically; check the Worker logs for the database error before replaying manually.
 
 "Erneut bezahlen" on the order-status page (shown after returning from Stripe with `?checkout=cancelled`) only reuses the order's still-open Checkout Session within the original payment deadline; it never creates a second session. If the session is expired, the guest sees "Die Zahlungsfrist ist abgelaufen. Bitte bestellen Sie erneut." and has to place a new order; a completed session shows "Zahlung wird bestätigt" without a redirect. The hosted page title is "Bestellung bei <Restaurant>" (item summary as one line item, amount = server total). Reason for reuse-only: a second payable session for the same order could be paid twice. Known limitation, tracked for follow-up: `payment_intent.payment_failed` cancels the order, so after one declined card the guest must reorder instead of retrying on the same order.

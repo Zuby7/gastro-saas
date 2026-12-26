@@ -1,30 +1,41 @@
 # Refund reconciliation runbook
 
-Scope: what to do when a `refunds` row is stuck in a state that requires a human to check the real Stripe status. See `apps/web/src/lib/payments/refund-service.ts`'s module header for the full technical background (issue #26, risk:payment; hardened per issues #93/#94).
+Scope: what to do when a `refunds` row is stuck in a state that requires a human to check the real status at the payment provider (Stripe or Mollie, see `payments.provider`). Background: `apps/web/src/lib/payments/refund-service.ts`.
+
+## What resolves itself
+
+- **Stripe:** `charge.refunded`, `refund.updated` and `refund.failed` update the row, record refunds made directly in the Stripe Dashboard and release the amount if a refund fails, also after it had succeeded. They arrive on the Connect endpoint for direct charges and on the platform endpoint for destination charges.
+- **Mollie:** the payment webhook re-fetches open refunds when Mollie calls it again. Staff with `payments.refund` can also use "Status der Rückerstattung prüfen" on the order page.
+
+A `pending` row with a provider refund id is normal: the provider accepted the refund and has not completed it ("In Bearbeitung" in the UI). Card refunds can stay open for a long time if the account has no balance.
 
 ## When you need this runbook
 
-A refund row can require manual reconciliation in two situations:
+1. **`status = 'unconfirmed'`**: the refund request failed ambiguously (network timeout, connection drop), so the provider may or may not have processed it. Further refunds against this payment stay blocked until it is resolved. A Stripe event for this refund resolves it automatically; without one, check by hand.
+2. **`status = 'pending'` without a `stripe_refund_id` for more than a few minutes**: the provider call never completed, or storing its result failed. Check the server logs for `finalize_refund(...) failed` or `apply_refund_status(...) failed`.
+3. **`status = 'pending'` with a `stripe_refund_id`, although the provider shows a final state**: the event or webhook was lost. For Mollie use the refresh button first; for Stripe check that the endpoint subscribes to the refund events.
 
-1. **`status = 'unconfirmed'`**: `stripe.refunds.create()` failed ambiguously (network timeout/connection drop) -- Stripe may or may not have actually processed the refund. This is expected, terminal behavior, not a bug: the system deliberately refuses to guess and blocks further refund attempts against the same payment until this is resolved (issue #26 cycle-2 fix).
-2. **`status = 'pending'` for longer than a few seconds**: the Stripe call either never completed or its `finalize_refund()` call itself failed (issue #94) -- check the server logs for a `finalize_refund(...) failed` entry, which includes the `refundId` and the underlying error.
+## How to check the real status
 
-## How to check the real Stripe status
+1. Stripe: open the Dashboard (test mode) of the account that owns the charge (direct charges: the restaurant's account, destination charges: the platform), or run `stripe refunds list --payment-intent <pi_...>` with `--stripe-account <acct_...>` for direct charges. Mollie: open the payment in the restaurant's Mollie Dashboard.
+2. Compare with the row: `amount_cents`, `currency`, `created_at` and, if present, `stripe_refund_id`.
 
-1. Open the [Stripe Dashboard](https://dashboard.stripe.com/test/refunds) (test mode) and search for the refund by the tenant's connected account and the payment intent / refund amount, or use the Stripe API: `stripe refunds list --payment-intent <pi_...>`.
-2. Compare against the `refunds` row: `amount_cents`, `currency`, `created_at`, and (if present) `stripe_refund_id`.
+## Resolving the row
 
-## Resolving an `unconfirmed` or stuck-`pending` row
+This needs direct database access (`psql` against `SUPABASE_DB_URL` or the Supabase SQL editor). There is no app UI for it, because finalization is service_role-only. `finalize_refund` accepts `pending` rows, and `unconfirmed` rows when the new status is `succeeded` or `failed`. The statements below are executed by `packages/database/src/refunds.integration.test.ts`.
 
-Once you know the real outcome, update the row directly (this requires direct database access -- e.g. `psql` against `SUPABASE_DB_URL`, or the Supabase SQL editor -- there is deliberately no app-facing UI for this, since finalization is service_role-only per issue #93):
+The provider shows the refund as succeeded:
 
-- **Stripe shows the refund succeeded**: `select finalize_refund('<refund-id>', 'succeeded', '<re_... stripe refund id>');`
-- **Stripe shows no matching refund (it never happened)**: `select finalize_refund('<refund-id>', 'failed', null);` -- this releases the reserved amount and allows a genuine retry through the normal UI.
-- **Genuinely still ambiguous / Stripe support ticket pending**: leave the row as `unconfirmed`; refunds against this payment stay blocked until it's resolved one way or the other.
+```sql
+select finalize_refund('<refund-id>', 'succeeded', '<provider-refund-id>');
+```
 
-After resolving, write a note in the tenant's audit trail if the fix diverges from what the UI would have recorded (e.g. `recordMenuAdminAuditEvent` was never called because this was a manual DB fix) -- open a follow-up if this becomes a recurring need for a dedicated audit entry type.
+The provider shows no matching refund, or a failed one. This releases the reserved amount and allows a new attempt:
 
-## Prevention / future work
+```sql
+select finalize_refund('<refund-id>', 'failed', null);
+```
 
-- Issue #94 also covers checking/logging `finalize_refund()`'s own errors (already implemented) -- this runbook exists for the residual case where reconciliation must still happen by hand.
-- A `charge.refunded`/`refund.updated` Stripe webhook listener would let the system reconcile `unconfirmed` rows automatically instead of requiring this manual runbook -- tracked as a future scoped ticket, not built yet (see the module header in `refund-service.ts`).
+Still unclear (for example an open support ticket): leave the row as `unconfirmed`.
+
+After resolving, note the manual fix for the tenant: no audit entry is written by these statements.

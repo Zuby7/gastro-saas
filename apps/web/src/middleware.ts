@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { MENU_VIEW_COOKIE_PREFIX, menuViewCookieName } from "@/lib/menu-view/cookie-name";
 import { CONSENT_COOKIE_NAME, hasStatisticsConsent } from "@/lib/consent/cookie";
-import { createOpaqueToken } from "@/lib/security/opaque-token";
+import { createOpaqueToken } from "@/lib/security/random-token";
 
 // Matches only the base public menu route (`/r/<slug>`), not its
 // cart/checkout/order-status sub-routes -- ticket #67's menu-view analytics

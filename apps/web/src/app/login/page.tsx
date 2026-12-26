@@ -1,6 +1,8 @@
 "use client";
 
 import { usePreservedFormAction } from "@/lib/forms/use-preserved-form-action";
+import { ChefHat } from "lucide-react";
+import { BRAND_NAME } from "../_landing/content";
 import Link from "next/link";
 import { PlatformCookieLink } from "@/lib/consent/platform-cookie-link";
 
@@ -14,7 +16,11 @@ export default function LoginPage() {
   });
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-8">
+    <main className="auth-flow mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-8">
+      <Link href="/" className="wordmark">
+        <ChefHat aria-hidden="true" />
+        {BRAND_NAME}
+      </Link>
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Anmelden</h1>
         <p className="mt-1 text-sm text-foreground-secondary">

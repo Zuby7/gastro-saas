@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 /**
  * Shared primitives for every opaque bearer token in this app (guest cart
@@ -14,9 +14,7 @@ import { createHash, randomBytes } from "node:crypto";
  */
 
 /** 256 bits of randomness, base64url encoded (43 URL-safe characters). */
-export function createOpaqueToken(): string {
-  return randomBytes(32).toString("base64url");
-}
+export { createOpaqueToken } from "./random-token";
 
 /** SHA-256 hex digest, the only form of an opaque token that reaches Postgres. */
 export function sha256Hex(value: string): string {

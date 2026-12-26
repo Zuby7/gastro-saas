@@ -8,7 +8,7 @@ const handleStripePaymentWebhookEventMock = vi.fn();
 
 vi.mock("@/lib/stripe/client", () => ({
   createStripeClient: () => ({
-    webhooks: { constructEvent: constructEventMock },
+    webhooks: { constructEventAsync: constructEventMock },
   }),
   getStripePaymentsWebhookSecret: () => "whsec_test",
 }));
@@ -55,6 +55,20 @@ beforeEach(() => {
 });
 
 describe("POST /api/webhooks/stripe", () => {
+  it.each([
+    { livemode: true, account: undefined },
+    { livemode: false, account: "acct_1" },
+  ])("rejects live or misrouted events before claiming them: %j", async (scope) => {
+    constructEventMock.mockReturnValue({
+      id: "evt_fake",
+      type: "checkout.session.completed",
+      ...scope,
+    });
+    const { POST } = await import("./route");
+    expect((await POST(makeRequest("{}"))).status).toBe(400);
+    expect(claimEventMock).not.toHaveBeenCalled();
+  });
+
   it("rejects requests without a stripe-signature header", async () => {
     const { POST } = await import("./route");
     const response = await POST(makeRequest("{}", null));
@@ -75,7 +89,11 @@ describe("POST /api/webhooks/stripe", () => {
   });
 
   it("verifies against the raw request body text, not a re-parsed/re-serialized body", async () => {
-    constructEventMock.mockReturnValue({ id: "evt_1", type: "checkout.session.completed" });
+    constructEventMock.mockReturnValue({
+      livemode: false,
+      id: "evt_1",
+      type: "checkout.session.completed",
+    });
     const rawBody = '{"raw":   "spacing preserved"}';
 
     const { POST } = await import("./route");
@@ -85,7 +103,11 @@ describe("POST /api/webhooks/stripe", () => {
   });
 
   it("deduplicates a genuinely already-processed event and never calls the processing logic", async () => {
-    constructEventMock.mockReturnValue({ id: "evt_1", type: "checkout.session.completed" });
+    constructEventMock.mockReturnValue({
+      livemode: false,
+      id: "evt_1",
+      type: "checkout.session.completed",
+    });
     claimEventMock.mockResolvedValue({ data: [{ already_processed: true }], error: null });
 
     const { POST } = await import("./route");
@@ -97,7 +119,7 @@ describe("POST /api/webhooks/stripe", () => {
   });
 
   it("processes a new event exactly once and marks it processed", async () => {
-    const event = { id: "evt_2", type: "checkout.session.completed" };
+    const event = { livemode: false, id: "evt_2", type: "checkout.session.completed" };
     constructEventMock.mockReturnValue(event);
 
     const { POST } = await import("./route");
@@ -113,7 +135,11 @@ describe("POST /api/webhooks/stripe", () => {
   });
 
   it("returns 500 and does not mark the event processed when handling throws unexpectedly", async () => {
-    constructEventMock.mockReturnValue({ id: "evt_3", type: "checkout.session.completed" });
+    constructEventMock.mockReturnValue({
+      livemode: false,
+      id: "evt_3",
+      type: "checkout.session.completed",
+    });
     handleStripePaymentWebhookEventMock.mockRejectedValue(new Error("db unreachable"));
 
     const { POST } = await import("./route");
@@ -125,6 +151,7 @@ describe("POST /api/webhooks/stripe", () => {
 
   it("claim RPC failure is a hard error (never silently swallowed)", async () => {
     constructEventMock.mockReturnValue({
+      livemode: false,
       id: "evt_claim_error",
       type: "checkout.session.completed",
     });
@@ -150,7 +177,11 @@ describe("POST /api/webhooks/stripe", () => {
   // this proves the route's own reprocess-vs-duplicate branching).
   describe("retry semantics (epic-7 batch review fix)", () => {
     it("first delivery: processing throws -> 500, event left reclaimable (processed_at update never called)", async () => {
-      constructEventMock.mockReturnValue({ id: "evt_retry", type: "checkout.session.completed" });
+      constructEventMock.mockReturnValue({
+        livemode: false,
+        id: "evt_retry",
+        type: "checkout.session.completed",
+      });
       handleStripePaymentWebhookEventMock.mockRejectedValueOnce(new Error("transient db blip"));
 
       const { POST } = await import("./route");
@@ -162,7 +193,7 @@ describe("POST /api/webhooks/stripe", () => {
     });
 
     it("second delivery of the SAME event id (still unprocessed) is genuinely reprocessed and this time succeeds", async () => {
-      const event = { id: "evt_retry", type: "checkout.session.completed" };
+      const event = { livemode: false, id: "evt_retry", type: "checkout.session.completed" };
       constructEventMock.mockReturnValue(event);
       // Claim RPC reports not-yet-processed (the DB row was claimed but never
       // reached processed_at after the first failure) -- this delivery's
@@ -183,7 +214,11 @@ describe("POST /api/webhooks/stripe", () => {
     });
 
     it("third delivery of an already-successfully-processed event is a true no-op duplicate", async () => {
-      constructEventMock.mockReturnValue({ id: "evt_retry", type: "checkout.session.completed" });
+      constructEventMock.mockReturnValue({
+        livemode: false,
+        id: "evt_retry",
+        type: "checkout.session.completed",
+      });
       claimEventMock.mockResolvedValue({ data: [{ already_processed: true }], error: null });
 
       const { POST } = await import("./route");

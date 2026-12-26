@@ -67,28 +67,26 @@ export default async function OrdersDashboardPage() {
     }
   })();
 
-  const [initial, canManageOrders] = await Promise.all([
+  const [initial, canManageOrders, profile] = await Promise.all([
     listTenantOrdersForDashboard(supabase, { tenantId: membership.tenantId }),
     canManageOrdersPromise,
+    supabase
+      .from("restaurant_profiles")
+      .select("timezone")
+      .eq("tenant_id", membership.tenantId)
+      .maybeSingle<{ timezone: string }>(),
   ]);
 
   return (
     <main className="min-h-screen bg-surface-secondary">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 p-8">
-        <div className="flex items-center justify-between">
-          <h1 className="font-display text-2xl font-semibold text-foreground">Bestell-Dashboard</h1>
-          <Link
-            href="/account"
-            className="text-sm font-medium text-link-foreground underline hover:text-brand-700"
-          >
-            Zurück
-          </Link>
-        </div>
+      <div className="mx-auto flex max-w-[108rem] flex-col gap-6 px-4 py-6 sm:p-7 xl:p-8">
+        <h1 className="text-3xl font-semibold text-foreground">Bestellungen</h1>
 
         <OrderBoard
           initialOrders={initial.orders}
           initialHasMore={initial.hasMore}
           canManageOrders={canManageOrders}
+          timeZone={profile.data?.timezone}
         />
       </div>
     </main>

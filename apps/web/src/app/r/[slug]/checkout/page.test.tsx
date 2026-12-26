@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CartView } from "@/lib/cart/types";
 
 const loadCartViewForDisplayMock = vi.fn();
+vi.mock("@/lib/cart/service", () => ({ resolveTenantIdBySlug: async () => "tenant-1" }));
+vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => ({}) }));
+vi.mock("@/lib/mollie/tokens", () => ({ isTenantPaypalAvailable: async () => false }));
 
 vi.mock("@/lib/cart/display", () => ({
   loadCartViewForDisplay: (...args: unknown[]) => loadCartViewForDisplayMock(...args),

@@ -25,7 +25,7 @@ export function isSimpleDish(dish: PublicMenuDish): boolean {
  * `ADD_BUTTON_INTERACTIVE_CLASSNAME` for that half).
  */
 export const ADD_BUTTON_VISUAL_CLASSNAME =
-  "relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ember-600 text-neutral-0 transition-colors after:absolute after:-inset-1.5 after:content-[''] group-hover:bg-ember-700";
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ember-600 text-neutral-0 transition-colors group-hover:bg-ember-700";
 
 /**
  * Focus-visible/disabled treatment, meant for the real interactive element

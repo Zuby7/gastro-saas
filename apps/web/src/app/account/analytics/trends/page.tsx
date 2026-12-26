@@ -244,7 +244,7 @@ export default async function TrendsAndExtrasPage({
                 </p>
               ) : null}
 
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-foreground sm:grid-cols-4">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm text-foreground">
                 <dt>Umsatz (netto), aktuell</dt>
                 <dd>{formatMoney(trend.current.netRevenueCents, trend.currency)}</dd>
                 <dt>Umsatz (netto), Vorzeitraum</dt>
@@ -308,36 +308,38 @@ export default async function TrendsAndExtrasPage({
 
 function ExtrasTable({ extras, currency }: { extras: ExtraPerformanceResult[]; currency: string }) {
   return (
-    <table className="w-full text-left text-sm text-foreground">
-      <caption className="sr-only">Extras-Auswertung</caption>
-      <thead>
-        <tr>
-          <th scope="col" className="py-1">
-            Extra
-          </th>
-          <th scope="col" className="py-1">
-            Auswahlrate
-          </th>
-          <th scope="col" className="py-1">
-            Auswahlen / Gelegenheiten
-          </th>
-          <th scope="col" className="py-1">
-            Zusätzlicher Umsatz
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {extras.map((extra) => (
-          <tr key={extra.optionId} className="border-t border-neutral-200">
-            <td className="py-1">{extra.optionName}</td>
-            <td className="py-1">{formatPercentValue(extra.selectionRate)}</td>
-            <td className="py-1">
-              {extra.selectionCount} / {extra.eligibleOrderItemCount}
-            </td>
-            <td className="py-1">{formatMoney(extra.additionalRevenueCents, currency)}</td>
+    <div className="data-scroll" role="region" aria-label="Extras-Auswertung" tabIndex={0}>
+      <table className="w-full text-left text-sm text-foreground">
+        <caption className="sr-only">Extras-Auswertung</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="py-1">
+              Extra
+            </th>
+            <th scope="col" className="py-1">
+              Auswahlrate
+            </th>
+            <th scope="col" className="py-1">
+              Auswahlen / Gelegenheiten
+            </th>
+            <th scope="col" className="py-1">
+              Zusätzlicher Umsatz
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {extras.map((extra) => (
+            <tr key={extra.optionId} className="border-t border-neutral-200">
+              <td className="py-1">{extra.optionName}</td>
+              <td className="py-1">{formatPercentValue(extra.selectionRate)}</td>
+              <td className="py-1">
+                {extra.selectionCount} / {extra.eligibleOrderItemCount}
+              </td>
+              <td className="py-1">{formatMoney(extra.additionalRevenueCents, currency)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

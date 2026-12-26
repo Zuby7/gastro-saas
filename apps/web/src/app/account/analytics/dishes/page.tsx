@@ -89,7 +89,7 @@ export default async function DishPerformancePage() {
 
   return (
     <main className="min-h-screen bg-surface-secondary">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
+      <div className="mx-auto flex max-w-[90rem] flex-col gap-6 p-8">
         <div className="flex items-center justify-between">
           <h1 className="font-display text-2xl font-semibold text-foreground">
             Topseller &amp; Low Performer
@@ -166,57 +166,64 @@ function DishPerformanceTable({
         &quot;Manuell nachgetragen&quot; zeigen zusätzlich, klar getrennt, außerhalb des
         Bestellsystems erfasste Verkäufe (nicht Teil des Rankings).
       </p>
-      <table className="w-full text-left text-sm text-foreground">
-        <caption className="sr-only">{heading}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="py-1">
-              Gericht
-            </th>
-            <th scope="col" className="py-1">
-              Kennzeichnung
-            </th>
-            <th scope="col" className="py-1">
-              Verkaufte Menge
-            </th>
-            <th scope="col" className="py-1">
-              Umsatz
-            </th>
-            <th scope="col" className="py-1">
-              Aufrufe
-            </th>
-            <th scope="col" className="py-1">
-              Warenkorb-Hinzufügungen
-            </th>
-            <th scope="col" className="py-1">
-              Conversion
-            </th>
-            <th scope="col" className="py-1">
-              Manuell nachgetragen (Menge)
-            </th>
-            <th scope="col" className="py-1">
-              Manuell nachgetragen (geschätzter Umsatz)
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {dishes.map((dish) => (
-            <tr key={dish.dishId} className="border-t border-neutral-200">
-              <td className="py-1">{dish.dishName}</td>
-              <td className="py-1">{LABEL_TEXT[dish.label]}</td>
-              <td className="py-1">{dish.unitsSold}</td>
-              <td className="py-1">{formatMoney(dish.revenueCents, dish.currency)}</td>
-              <td className="py-1">{dish.viewsCount}</td>
-              <td className="py-1">{dish.addToCartCount}</td>
-              <td className="py-1">{formatConversion(dish.conversionRate)}</td>
-              <td className="py-1">{dish.manualUnitsSold}</td>
-              <td className="py-1">
-                {formatMoney(dish.manualEstimatedRevenueCents, dish.currency)}
-              </td>
+      <div
+        className="data-scroll dish-ranking"
+        role="region"
+        aria-labelledby={headingId}
+        tabIndex={0}
+      >
+        <table className="w-full text-left text-sm text-foreground">
+          <caption className="sr-only">{heading}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="py-1">
+                Gericht
+              </th>
+              <th scope="col" className="py-1">
+                Kennzeichnung
+              </th>
+              <th scope="col" className="py-1">
+                Verkaufte Menge
+              </th>
+              <th scope="col" className="py-1">
+                Umsatz
+              </th>
+              <th scope="col" className="py-1">
+                Aufrufe
+              </th>
+              <th scope="col" className="py-1">
+                Warenkorb-Hinzufügungen
+              </th>
+              <th scope="col" className="py-1">
+                Conversion
+              </th>
+              <th scope="col" className="py-1">
+                Manuell nachgetragen (Menge)
+              </th>
+              <th scope="col" className="py-1">
+                Manuell nachgetragen (geschätzter Umsatz)
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {dishes.map((dish) => (
+              <tr key={dish.dishId} className="border-t border-neutral-200">
+                <td className="py-1">{dish.dishName}</td>
+                <td className="py-1">{LABEL_TEXT[dish.label]}</td>
+                <td className="py-1">{dish.unitsSold}</td>
+                <td className="py-1">{formatMoney(dish.revenueCents, dish.currency)}</td>
+                <td className="py-1">{dish.viewsCount}</td>
+                <td className="py-1">{dish.addToCartCount}</td>
+                <td className="py-1">{formatConversion(dish.conversionRate)}</td>
+                <td className="py-1">{dish.manualUnitsSold}</td>
+                <td className="py-1">
+                  {formatMoney(dish.manualEstimatedRevenueCents, dish.currency)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

@@ -28,8 +28,8 @@ const spaceMono = Space_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "gastro-saas",
-  description: "Multi-tenant SaaS platform for independent gastronomy businesses.",
+  title: "Gastro-SaaS | Digitale Speisekarte und Bestellung",
+  description: "Digitale Speisekarten, Tischbestellungen und Abholung für unabhängige Restaurants.",
 };
 
 export default function RootLayout({

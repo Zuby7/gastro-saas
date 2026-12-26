@@ -8,6 +8,14 @@ const redirectMock = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`);
 });
 
+const syncRefundsMock = vi.fn();
+vi.mock("@/lib/payments/mollie-refund-sync", () => ({
+  syncMollieRefunds: (...args: unknown[]) => syncRefundsMock(...args),
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createSupabaseAdminClient: () => ({ admin: true }),
+}));
+
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => redirectMock(url),
 }));
@@ -215,5 +223,70 @@ describe("issueRefundAction", () => {
     const result = await issueRefundAction({}, refundFormData({ amountEuro: "1" }));
 
     expect(result.error).toMatch(/manuell.*(geprüft|prüfen)/i);
+  });
+});
+
+describe("refreshRefundStatusAction", () => {
+  const orderId = "11111111-1111-4111-8111-111111111111";
+  const formData = () => {
+    const fd = new FormData();
+    fd.set("orderId", orderId);
+    return fd;
+  };
+
+  function paymentsTable(data: unknown, filters: Array<[string, unknown]>) {
+    const chain = {
+      eq: (column: string, value: unknown) => {
+        filters.push([column, value]);
+        return chain;
+      },
+      order: () => chain,
+      limit: () => chain,
+      maybeSingle: async () => ({ data, error: null }),
+    };
+    return { select: () => chain };
+  }
+
+  it("requires payments.refund", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { message: "insufficient_privilege" } });
+    const { refreshRefundStatusAction } = await import("./actions");
+
+    const result = await refreshRefundStatusAction({}, formData());
+
+    expect(result.error).toContain("Berechtigung");
+    expect(syncRefundsMock).not.toHaveBeenCalled();
+  });
+
+  it("syncs only the session tenant's payment", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: null });
+    const filters: Array<[string, unknown]> = [];
+    fromMock.mockImplementation((table: string) =>
+      table === "tenant_memberships"
+        ? membershipTable()
+        : paymentsTable({ id: "pay-1", mollie_payment_id: "tr_abc" }, filters),
+    );
+    const { refreshRefundStatusAction } = await import("./actions");
+
+    const result = await refreshRefundStatusAction({}, formData());
+
+    expect(result.success).toBeDefined();
+    expect(filters).toContainEqual(["tenant_id", "tenant-1"]);
+    expect(syncRefundsMock).toHaveBeenCalledWith(expect.anything(), {
+      tenantId: "tenant-1",
+      orderId,
+      paymentId: "pay-1",
+      molliePaymentId: "tr_abc",
+    });
+  });
+
+  it("does nothing for an order without a PayPal payment of this tenant", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: null });
+    fromMock.mockImplementation((table: string) =>
+      table === "tenant_memberships" ? membershipTable() : paymentsTable(null, []),
+    );
+    const { refreshRefundStatusAction } = await import("./actions");
+
+    expect((await refreshRefundStatusAction({}, formData())).error).toBeDefined();
+    expect(syncRefundsMock).not.toHaveBeenCalled();
   });
 });
