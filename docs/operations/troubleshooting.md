@@ -50,7 +50,7 @@ Real problems hit while building and deploying this project, as symptom -> cause
 ### Staff action fails with a missing function (`PGRST202` / `42883`) after deploying the 2026-11 code
 
 - **Cause**: the hosted project has not received `20261121090000_db_hardening_audit_2026_11.sql` yet. Audit logging falls back to the old direct insert, but other new behaviour (role-escalation check, `record_audit_event()`) needs the migration.
-- **Fix**: run the migration as described in deployment-strategy.md ("Apply migration 2026-11") and register the version.
+- **Fix**: run the pending migrations in the [payment release order](deployment-strategy.md#payment-release-order-issues-238-and-195).
 
 ### Menu/dish view statistics silently stop
 
