@@ -224,22 +224,39 @@ export async function startStripeOnboardingAction(
         );
         accountId = account.id;
 
-        // Phase 3: record the account on the provisioning row.
-        const { error: updateError } = await admin
+        // Phase 3: record the account on the provisioning row, but never over
+        // another account or after a reset started a new generation.
+        const { data: recorded, error: updateError } = await admin
           .from("payment_accounts")
           .update({ stripe_account_id: accountId, account_request: null })
-          .eq("tenant_id", membership.tenantId);
+          .eq("tenant_id", membership.tenantId)
+          .is("stripe_account_id", null)
+          .eq("connection_generation", row.connection_generation)
+          .select("stripe_account_id");
         if (updateError) {
           return { error: CREATE_FAILED };
         }
 
-        await recordMenuAdminAuditEvent(supabase, {
-          tenantId: membership.tenantId,
-          actorUserId: user.id,
-          action: "payment_account.connect_started",
-          targetType: "payment_account",
-          targetId: membership.tenantId,
-        });
+        if (recorded?.length) {
+          await recordMenuAdminAuditEvent(supabase, {
+            tenantId: membership.tenantId,
+            actorUserId: user.id,
+            action: "payment_account.connect_started",
+            targetType: "payment_account",
+            targetId: membership.tenantId,
+          });
+        } else {
+          // A concurrent attempt won: continue with what is stored.
+          const { data: current, error: currentError } = await admin
+            .from("payment_accounts")
+            .select("stripe_account_id")
+            .eq("tenant_id", membership.tenantId)
+            .maybeSingle<{ stripe_account_id: string | null }>();
+          if (currentError || !current?.stripe_account_id) {
+            return { error: CREATE_FAILED };
+          }
+          accountId = current.stripe_account_id;
+        }
       }
     }
 

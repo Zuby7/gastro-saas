@@ -7,6 +7,7 @@ const PROGRESS_LABEL: Record<ConnectProgress, string> = {
   disconnected: "Verbindung getrennt",
   details_missing: "Angaben fehlen",
   checking: "Wird von Stripe geprüft",
+  blocked: "Von Stripe abgelehnt oder pausiert",
   active: "Aktiv",
 };
 
@@ -75,8 +76,10 @@ export function StripeSetupCard({
       {progress === "disconnected" ? (
         <p className="text-sm text-foreground">
           Die Verbindung zu Ihrem bisherigen Stripe-Konto wurde getrennt. Beim Wiederverbinden wird
-          ein neues Konto für diese Anwendung angelegt. Frühere Zahlungen erstatten Sie direkt in
-          Ihrem bisherigen Stripe-Dashboard.
+          ein neues Konto für diese Anwendung angelegt.{" "}
+          {chargeModel === "direct"
+            ? "Zahlungen, die über das getrennte Konto liefen, erstatten Sie direkt in Ihrem bisherigen Stripe-Dashboard."
+            : "Frühere Zahlungen erstatten Sie weiterhin hier in der jeweiligen Bestellung."}
         </p>
       ) : null}
 
@@ -87,7 +90,8 @@ export function StripeSetupCard({
             und Ihre Zustimmung zu den Bedingungen ein. Halten Sie IBAN und Ausweis bereit. Wenn Sie
             schon ein Stripe-Konto haben, können Sie sich mit diesem Login anmelden.
           </p>
-          {chargeModel === "direct" ? (
+          {/* A reconnect always creates a direct account (ADR-0005). */}
+          {chargeModel === "direct" || progress === "disconnected" ? (
             <p className="text-sm text-foreground">
               Die Gebühren für Zahlungen berechnet Stripe direkt Ihrem Restaurant.
             </p>
@@ -103,6 +107,23 @@ export function StripeSetupCard({
             Stand aktualisieren
           </a>
         </p>
+      ) : null}
+
+      {progress === "blocked" ? (
+        <>
+          <p className="text-sm text-foreground">
+            Stripe hat dieses Konto abgelehnt oder pausiert. Weitere Angaben helfen hier nicht.
+            Bitte wenden Sie sich an den Stripe-Support.
+          </p>
+          <a
+            href="https://support.stripe.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="self-start font-medium text-link-foreground underline"
+          >
+            Stripe-Support öffnen (neuer Tab)
+          </a>
+        </>
       ) : null}
 
       {progress === "active" ? (

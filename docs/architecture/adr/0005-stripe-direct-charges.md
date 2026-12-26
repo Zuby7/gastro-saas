@@ -21,7 +21,7 @@ Stripe recommends direct charges for SaaS platforms and destination charges for 
 
 1. **New accounts** are created with controller properties `fees.payer=account`, `losses.payments=stripe`, `requirement_collection=stripe`, `stripe_dashboard.type=full`. Stripe then collects its fees from the restaurant, charges the platform no Connect fees and carries unrecoverable negative balances.
 2. **Direct charges**: the Checkout Session is created on the restaurant's account (`Stripe-Account` header), without `on_behalf_of` or `transfer_data`. A platform fee can be added later with `application_fee_amount`.
-3. **Existing accounts stay on destination charges.** Stripe does not allow [changing the fee payer](https://docs.stripe.com/connect/direct-charges-fee-payer-behavior) of an account, and advises against direct charges on legacy Express and Custom accounts. Each payment must record which model it used.
+3. **Existing accounts stay on destination charges.** Stripe does not allow [changing the fee payer](https://docs.stripe.com/connect/direct-charges-fee-payer-behavior) of an account, and advises against direct charges on legacy Express and Custom accounts. Each payment must record which model it used. One case differs (#258): a disconnected account is replaced by a new account, so the reset switches the restaurant to direct charges. A connected account can never change its model.
 4. The test-mode gate stays. This ADR does not approve live payments.
 
 ## Consequences

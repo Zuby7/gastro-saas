@@ -2,6 +2,7 @@ import { BookOpen, ClipboardList, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isMollieConfigured } from "@/lib/mollie/client";
 import { roleLabel } from "@/lib/auth/role-labels";
 import { hasTenantPermission } from "@/lib/auth/permissions";
 import { ACCOUNT_NOTICE_PARAM, accountNoticeMessage } from "@/lib/tenant/account-notices";
@@ -66,8 +67,9 @@ export default async function AccountPage({
         .returns<RoleRow[]>()
     : { data: [] as RoleRow[] };
 
-  // Hint for owners while guests cannot pay online. Database only, no Stripe call.
+  // Hint for owners without card payments. Database only, no provider call.
   let needsPaymentSetup = false;
+  let paypalActive = false;
   if (
     membership &&
     (await hasTenantPermission(supabase, membership.tenant_id, "payments.connect"))
@@ -78,6 +80,14 @@ export default async function AccountPage({
       .eq("tenant_id", membership.tenant_id)
       .maybeSingle<{ charges_enabled: boolean }>();
     needsPaymentSetup = !error && !account?.charges_enabled;
+    // Same condition under which checkout offers PayPal.
+    if (needsPaymentSetup && isMollieConfigured()) {
+      const { data: mollieRows } = await supabase.rpc("get_mollie_connection_status", {
+        p_tenant_id: membership.tenant_id,
+      });
+      const mollie = Array.isArray(mollieRows) ? mollieRows[0] : null;
+      paypalActive = mollie?.status === "connected" && Boolean(mollie.paypal_enabled);
+    }
   }
 
   return (
@@ -140,7 +150,11 @@ export default async function AccountPage({
             aria-label="Online-Zahlungen einrichten"
             className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-500 bg-warning-500/10 p-4 text-sm text-foreground"
           >
-            <p>Ihre Gäste können noch nicht online bezahlen.</p>
+            <p>
+              {paypalActive
+                ? "Ihre Gäste können mit PayPal bezahlen. Kartenzahlung ist noch nicht eingerichtet."
+                : "Ihre Gäste können noch nicht online bezahlen."}
+            </p>
             <Link href="/account/payments" className="font-medium text-link-foreground underline">
               Zahlungen einrichten
             </Link>

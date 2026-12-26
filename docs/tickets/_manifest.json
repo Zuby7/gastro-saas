@@ -462,5 +462,12 @@
     "labels": ["type:feature", "area:payments", "risk:payment"],
     "milestone": 14,
     "issue": 254
+  },
+  {
+    "file": "docs/tickets/57-epic14-stripe-connect-restpunkte.md",
+    "title": "Restpunkte zum Verbinden mit Stripe aus PR #256",
+    "labels": ["type:bug", "area:payments", "risk:payment"],
+    "milestone": 14,
+    "issue": 258
   }
 ]

@@ -16,7 +16,10 @@ describe("getConnectProgress", () => {
     [{ ...row, status: "enabled" }, "active"],
     [{ ...row, last_event_at: null }, "details_missing"],
     [{ ...row, requirements_summary: "1 currently_due" }, "details_missing"],
-    [{ ...row, requirements_summary: "disabled_reason=rejected.fraud" }, "details_missing"],
+    [{ ...row, requirements_summary: "disabled_reason=rejected.fraud" }, "blocked"],
+    [{ ...row, requirements_summary: "disabled_reason=rejected.other, 2 past_due" }, "blocked"],
+    [{ ...row, requirements_summary: "disabled_reason=platform_paused" }, "blocked"],
+    [{ ...row, requirements_summary: "disabled_reason=listed" }, "blocked"],
     [{ ...row, requirements_summary: "disabled_reason=under_review" }, "checking"],
     [row, "checking"],
   ] as const)("maps %o to %s", (input, expected) => {

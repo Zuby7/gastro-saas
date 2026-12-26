@@ -183,7 +183,8 @@ One manual order for the hosted project. Run each file as a whole batch in the S
 5. `20261227090000_refund_lifecycle.sql`
 6. `20261228090000_stripe_reconnect.sql` (#254)
 7. `20261228100000_order_transition_lock.sql` (#246; works with the previously deployed code and with the new code)
-8. Deploy the application.
-9. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
+8. `20261229100000_stripe_connect_followups.sql` (#258; works with the previously deployed code and with the new code)
+9. Deploy the application.
+10. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
 
 The previously deployed code runs on the new schema. The new code does **not** run on the old schema, so never deploy before the migrations.

@@ -1,6 +1,6 @@
 /** Issue #254: the setup states a restaurant sees, derived from the synced row. */
 export type ConnectProgress =
-  "not_started" | "disconnected" | "details_missing" | "checking" | "active";
+  "not_started" | "disconnected" | "details_missing" | "checking" | "blocked" | "active";
 
 export interface ConnectProgressRow {
   stripe_account_id?: string | null;
@@ -19,6 +19,10 @@ export function getConnectProgress(account: ConnectProgressRow | null): ConnectP
 
   // Format: summarizeConnectAccountRequirements() in packages/domain.
   const parts = account.requirements_summary?.split(", ") ?? [];
+  // Rejected or paused by Stripe: more details in the hosted form do not help.
+  if (parts.some((part) => /^disabled_reason=(rejected\.|platform_paused$|listed$)/.test(part))) {
+    return "blocked";
+  }
   const onStripe = parts.every(
     (part) => part.startsWith("disabled_reason=") && /pending_verification|under_review/.test(part),
   );

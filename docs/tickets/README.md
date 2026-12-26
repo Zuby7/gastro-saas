@@ -32,7 +32,7 @@ Hinweis: Die Tickets #211 bis #225 wurden am 2026-11-22 nachträglich für berei
 
 Hinweis: #164 (Code gemergt in PR #169) bleibt offen, bis das pg_cron-SQL manuell in der gehosteten DB ausgeführt wurde (`status:blocked-on-external`). Project-Board-Status (Workflow Status) ist noch nicht gesetzt, siehe Backlog-Bereinigung.
 
-Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83, #120, #121 und #123 als längst umgesetzt erkannt und mit Verweis auf den jeweiligen PR geschlossen (#133, #139, #129, #127, #136, #137, #138). #193 ist abgeschlossen: PayPal kommt über Mollie (#195). Die Sammeltickets #227, #229, #232 und #235 sind gemergt (PRs #231, #230, #233, #236) und haben keine Spiegeldatei. Neu ist #238 (Stripe Direct Charges, ADR-0005, Spiegeldatei 54). #249 (Rückweg zur offenen Bestellung) hat Spiegeldatei 55. #254 (Online-Zahlungen mit einem Klick, Wiederverbinden) hat Spiegeldatei 56.
+Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83, #120, #121 und #123 als längst umgesetzt erkannt und mit Verweis auf den jeweiligen PR geschlossen (#133, #139, #129, #127, #136, #137, #138). #193 ist abgeschlossen: PayPal kommt über Mollie (#195). Die Sammeltickets #227, #229, #232 und #235 sind gemergt (PRs #231, #230, #233, #236) und haben keine Spiegeldatei. Neu ist #238 (Stripe Direct Charges, ADR-0005, Spiegeldatei 54). #249 (Rückweg zur offenen Bestellung) hat Spiegeldatei 55. #254 (Online-Zahlungen mit einem Klick, Wiederverbinden) hat Spiegeldatei 56, die Restpunkte #258 Spiegeldatei 57.
 
 ## Offene Punkte
 
@@ -45,4 +45,4 @@ Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83
 | #35, #37, #89 Monitoring, Release, Sentry | vor Produktionsstart, Dienst-Anmeldung nötig            |
 | #39 Fehlerbehandlung Integrationen        | nach dem MVP                                            |
 
-Zusätzlich offen, ohne Ticket: Die Migrationen `20261121090000`, `20261122090000`, beide vom `20261226`, `20261227090000`, `20261228090000` und `20261228100000` müssen auf der gehosteten DB angewendet werden, Reihenfolge unter "Payment release order" in `docs/operations/deployment-strategy.md`.
+Zusätzlich offen, ohne Ticket: Die Migrationen `20261121090000`, `20261122090000`, beide vom `20261226`, `20261227090000`, `20261228090000`, `20261228100000` und `20261229100000` müssen auf der gehosteten DB angewendet werden, Reihenfolge unter "Payment release order" in `docs/operations/deployment-strategy.md`.
