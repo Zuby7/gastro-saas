@@ -9,24 +9,6 @@ export const DEMO_HREF = "/r/trattoria-da-mario";
 export const REGISTER_HREF = "/register";
 export const LOGIN_HREF = "/login";
 
-export const CHALLENGES = [
-  {
-    title: "Papierkarten veralten",
-    description:
-      "Ein neuer Preis oder ein ausverkauftes Gericht heißt neu drucken oder durchstreichen.",
-  },
-  {
-    title: "Wartezeit am Tisch",
-    description:
-      "Gäste warten auf Karte, Bedienung und Rechnung. Das kostet Zeit auf beiden Seiten.",
-  },
-  {
-    title: "Zahlen im Blindflug",
-    description:
-      "Ohne Auswertung bleibt offen, welche Gerichte laufen und wann Ihr Haus wirklich voll ist.",
-  },
-] as const;
-
 export const FEATURES = [
   {
     eyebrow: "Speisekarte",
@@ -67,27 +49,6 @@ export const STEPS = [
     number: "03",
     title: "QR-Code aufstellen",
     description: "Gäste bestellen am Tisch, Ihr Team sieht jede Bestellung sofort.",
-  },
-] as const;
-
-export const VALUES = [
-  {
-    title: "Datenschutz von Anfang an",
-    description:
-      "Einwilligungsverwaltung und Datenschutzhinweise sind Teil des Produkts. Das ersetzt keine Rechtsberatung.",
-  },
-  {
-    title: "Barrierefrei gebaut",
-    description:
-      "Tastaturbedienung, sichtbarer Fokus und geprüfte Kontraste in hellem und dunklem Design.",
-  },
-  {
-    title: "Bewertungen im Blick",
-    description: "Gäste bewerten ihre Bestellung, Sie sehen das Feedback gesammelt im Dashboard.",
-  },
-  {
-    title: "Mehrere Restaurants getrennt",
-    description: "Jedes Restaurant arbeitet mit eigenen Daten, sauber von anderen getrennt.",
   },
 ] as const;
 

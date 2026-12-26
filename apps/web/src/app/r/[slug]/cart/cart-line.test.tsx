@@ -73,7 +73,7 @@ describe("CartLine accessibility", () => {
       "h-11",
       "w-11",
     );
-    expect(screen.getByRole("button", { name: "Entfernen" })).toHaveClass("min-h-11");
+    expect(screen.getByRole("button", { name: / entfernen$/ })).toHaveClass("min-h-11");
     expect(container.querySelector(".flex-wrap")).not.toBeNull();
     expect(container.innerHTML).not.toContain("w-24");
   });
@@ -82,7 +82,7 @@ describe("CartLine accessibility", () => {
     render(<CartLine line={availableLine} tenantSlug="demo" currency="EUR" />);
 
     expect(screen.queryByRole("button", { name: "Aktualisieren" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Entfernen" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: / entfernen$/ })).toBeInTheDocument();
   });
 
   it("surfaces an unavailable dish as visible text, not color alone (no color-only signaling)", () => {

@@ -127,7 +127,7 @@ export function CartLine({ line, tenantSlug, currency }: CartLineProps) {
             type="submit"
             disabled={isRemoving}
             title="Entfernen"
-            aria-label="Entfernen"
+            aria-label={`${line.dishName}${line.variantName ? ` (${line.variantName})` : ""} entfernen`}
             className="grid min-h-11 w-11 place-items-center rounded-md text-danger-foreground hover:bg-surface-muted disabled:opacity-60"
           >
             <Trash2 size={18} aria-hidden="true" />
