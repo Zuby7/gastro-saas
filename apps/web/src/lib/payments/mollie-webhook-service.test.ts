@@ -35,6 +35,8 @@ interface State {
   rpcResult: boolean;
   /** Order/payment status another process committed before a declined RPC. */
   movedOn?: { order: string; payment?: string };
+  /** The row is already `paid` in the database although we read `pending`. */
+  settledConcurrently?: boolean;
   paymentError?: { message: string } | null;
   orderError?: { message: string } | null;
 }
@@ -71,7 +73,10 @@ function fakeAdmin(): SupabaseClient {
                 statusFilters.push([column, values]);
                 return query;
               },
-              select: async () => ({ data: [{ id: "pay-1" }], error: null }),
+              select: async () => ({
+                data: state.settledConcurrently ? [] : [{ id: "pay-1" }],
+                error: null,
+              }),
             };
             return query;
           },
@@ -206,14 +211,13 @@ describe("handleMolliePaymentWebhook", () => {
 
   it("is idempotent when the order already moved on (race): no second paid transition", async () => {
     state.order!.status = "received";
-    // Settled by this payment: a concurrent delivery committed first.
-    let reads = 0;
-    Object.defineProperty(state.payment!, "status", {
-      get: () => (reads++ === 0 ? "pending" : "paid"),
-    });
+    // Settled by this payment: a concurrent delivery committed after our read,
+    // so the status filter of the flag update matches no row.
+    state.settledConcurrently = true;
     await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
     expect(rpcCalls).toHaveLength(0);
-    expect(paymentUpdates).toHaveLength(0);
+    expect(statusFilters).toEqual([["status", ["pending", "failed", "cancelled"]]]);
+    expect(flaggedActions()).toEqual([]);
   });
 
   it("acknowledges unknown payment ids silently without calling Mollie", async () => {
