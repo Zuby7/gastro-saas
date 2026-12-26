@@ -27,7 +27,15 @@ export const DEFAULT_ORDER_DASHBOARD_PAGE_SIZE = 50;
  * than the full `payments` table read gated on `payments.read`).
  */
 export type OrderPaymentStatus =
-  "unpaid" | "processing" | "paid" | "partially_refunded" | "refunded" | "failed";
+  | "unpaid"
+  | "processing"
+  | "paid"
+  | "partially_refunded"
+  | "refunded"
+  | "failed"
+  | "review"
+  | "review_partially_refunded"
+  | "review_refunded";
 
 export interface TenantOrderRow {
   id: string;

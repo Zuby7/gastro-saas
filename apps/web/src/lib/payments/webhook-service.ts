@@ -172,6 +172,23 @@ export async function fetchPaymentByPaymentIntentId(
   return mapPaymentRow(data);
 }
 
+async function fetchPaymentStatus(
+  admin: SupabaseClient,
+  payment: PaymentRecord,
+): Promise<string | null> {
+  const { data, error } = await admin
+    .from("payments")
+    .select("status")
+    .eq("id", payment.id)
+    .eq("tenant_id", payment.tenantId)
+    .maybeSingle<{ status: string }>();
+
+  if (error) {
+    throw lookupError("payments", error);
+  }
+  return data?.status ?? null;
+}
+
 async function fetchTenantStripeAccountId(
   admin: SupabaseClient,
   tenantId: string,
@@ -261,6 +278,9 @@ const CONFIRMED_MONEY_FLAGS = [
  * The payment intent id, when known, is stored on the flagged row so that a
  * later refund in the Stripe Dashboard can be matched (#252). An id already on
  * the row is never overwritten.
+ *
+ * `moneyConfirmed` says the provider reported this payment as paid although the
+ * flag is a mismatch; a payment already closed as unpaid is then flagged too.
  */
 export async function flagPaymentForReview(
   admin: SupabaseClient,
@@ -271,10 +291,9 @@ export async function flagPaymentForReview(
     | (typeof CONFIRMED_MONEY_FLAGS)[number],
   metadata: Record<string, unknown>,
   stripePaymentIntentId: string | null = null,
+  moneyConfirmed = (CONFIRMED_MONEY_FLAGS as readonly string[]).includes(action),
 ): Promise<void> {
-  const movable = (CONFIRMED_MONEY_FLAGS as readonly string[]).includes(action)
-    ? ["pending", "failed", "cancelled"]
-    : ["pending"];
+  const movable = moneyConfirmed ? ["pending", "failed", "cancelled"] : ["pending"];
 
   const { data: flagged, error: flagError } = await admin
     .from("payments")
@@ -394,16 +413,40 @@ export async function markOrderReceived(
   };
 
   if (!applied) {
-    // The order moved on between our read and this call (timeout sweep,
-    // failure event, a concurrent delivery). validate_order_status_event() is
-    // the authoritative guard; re-read to see what happened (#246).
+    // Either the order moved on between our read and this call (timeout sweep,
+    // failure event, a concurrent delivery) or the payment is no longer
+    // pending (#257). The database is the authoritative guard; re-read to see
+    // what happened (#246).
     const current = await fetchOrder(admin, order.id);
     if (!current || current.tenantId !== order.tenantId) {
       throw new Error(`[payments-webhook] order ${order.id} disappeared while confirming payment`);
     }
     if (current.status === "awaiting_payment") {
-      // Declined without a visible reason: keep the event for a retry.
-      throw new Error(`[payments-webhook] payment confirmation of order ${order.id} was declined`);
+      const paymentStatus = await fetchPaymentStatus(admin, payment);
+      if (paymentStatus === null || paymentStatus === "pending") {
+        // Declined without a visible reason: keep the event for a retry.
+        throw new Error(
+          `[payments-webhook] payment confirmation of order ${order.id} was declined`,
+        );
+      }
+      // A retry cannot change the outcome, so the event is acknowledged.
+      if (paymentStatus === "paid") {
+        console.error(
+          "[payments-webhook] payment already paid while its order still awaits payment",
+          order.id,
+        );
+        return;
+      }
+      // Already flagged (only a missing intent id is added), or closed as
+      // unpaid although money arrived (flagged now).
+      await flagPaymentForReview(
+        admin,
+        payment,
+        "payment_for_settled_order_flagged",
+        { ...auditMetadata, orderStatus: current.status },
+        stripePaymentIntentId,
+      );
+      return;
     }
     // `payment` was read before the race. The status filter of the flag update
     // is what keeps a payment settled by a concurrent delivery untouched.
@@ -601,6 +644,7 @@ async function handleCheckoutSessionCompleted(
       "payment_webhook_tenant_mismatch_flagged",
       { stripeEventId: event.id, stripeCheckoutSessionId: session.id },
       paymentIntentId,
+      session.payment_status === "paid",
     );
     return;
   }
