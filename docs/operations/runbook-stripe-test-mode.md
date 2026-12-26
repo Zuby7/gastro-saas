@@ -59,7 +59,7 @@ Both routes verify the signature against the raw body and deduplicate by event i
 
 **Reconnect (#252).** After `account.application.deauthorized` the payments page offers **Stripe wieder verbinden**. `reset_disconnected_connect_account()` (service role only) clears the old account and increments `connection_generation`; a new account is created. The new account always uses direct charges (#258), also if the old one used destination charges; a connected account never changes its model. Payments keep their original account id and charge model. Earlier **direct** payments are refunded in the restaurant's own Stripe dashboard (the order page says so) and are not recorded here. Earlier **destination** payments live on the platform account and are still refunded from the order page.
 
-**Rejected or paused accounts (#258).** `disabled_reason` `rejected.*`, `platform_paused` or `listed` shows "Von Stripe abgelehnt oder pausiert" with a link to Stripe support and no onboarding button. The platform cannot lift this; the restaurant has to contact Stripe.
+**Rejected or paused accounts (#258).** None of these states offers an onboarding button; all show **Stand aktualisieren**. `disabled_reason` `rejected.*` or `listed` shows "Von Stripe abgelehnt oder pausiert" with a link to Stripe support; the restaurant has to contact Stripe. `platform_paused` and `rejected.platform_*` were set by the platform itself: the page refers the restaurant to the operator of this application and shows no Stripe support link. `platform_paused` is lifted by the platform in its Stripe Dashboard.
 
 ## 6. Test cards
 
@@ -102,12 +102,12 @@ The platform cannot expire or look up Checkout Sessions of a disconnected accoun
 
 A late `checkout.session.completed` for a payment taken on the old account is never booked against the new account:
 
-| Situation when the event arrives                              | Result                                                                               |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| New account recorded, payment still `pending`                 | Payment `flagged_for_review`, audit entry `payment_webhook_tenant_mismatch_flagged`  |
-| No new account yet, direct payment                            | Same as above                                                                        |
-| No new account yet, destination payment, order cancelled      | Payment `flagged_for_review`, audit entry `payment_after_order_cancelled_flagged`    |
-| No new account yet, destination payment, order still awaiting | Normal confirmation: the charge is on the platform account and belongs to this order |
-| New account recorded, payment already `failed` or `cancelled` | **Not flagged.** Known gap: the mismatch path only moves `pending` payments          |
+| Situation when the event arrives                                                     | Result                                                                               |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| New account recorded, payment `pending`, `failed` or `cancelled`                     | Payment `flagged_for_review`, audit entry `payment_webhook_tenant_mismatch_flagged`  |
+| No new account yet, direct payment                                                   | Same as above                                                                        |
+| No new account yet, destination payment, order cancelled                             | Payment `flagged_for_review`, audit entry `payment_after_order_cancelled_flagged`    |
+| No new account yet, destination payment, order still awaiting                        | Normal confirmation: the charge is on the platform account and belongs to this order |
+| `checkout.session.expired` of the old account (mismatch as above), payment `pending` | Flagged although nothing was paid; there is nothing to refund                        |
 
-Direct-charge events of a deauthorized account usually stop arriving, so also check the old Stripe dashboard (see above). For a flagged payment: find the order through the audit entry, confirm the charge in Stripe (restaurant dashboard for direct, platform dashboard for destination payments), then refund it there or hand over the order. Do not edit `payments.status` by hand.
+The order list shows a flagged payment as "Zu prüfen". Direct-charge events of a deauthorized account usually stop arriving, so also check the old Stripe dashboard (see above). For a flagged payment: check in Stripe whether money was actually taken (restaurant dashboard for direct, platform dashboard for destination payments), then refund it there or hand over the order. Do not edit `payments.status` by hand.

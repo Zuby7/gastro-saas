@@ -59,6 +59,7 @@ The code was written against docs.mollie.com but has **not yet been run against 
 
 - A webhook that returns 5xx with the audit event `mollie_payment_unverifiable_not_connected` means the restaurant's Mollie connection was unusable; the payment stays `pending` and Mollie retries. Have the restaurant reconnect, then check the payment in the Mollie dashboard.
 
-- Payment flagged for review (`payments.status = 'flagged_for_review'`): see `docs/operations/refund-reconciliation.md`; check the audit log entry (`payment_amount_mismatch_flagged`, `payment_webhook_tenant_mismatch_flagged`, `payment_after_order_cancelled_flagged`) and the Mollie dashboard.
+- Payment flagged for review (`payments.status = 'flagged_for_review'`): see `docs/operations/refund-reconciliation.md`; check the audit log entry (`payment_amount_mismatch_flagged`, `payment_webhook_tenant_mismatch_flagged`, `payment_after_order_cancelled_flagged`, `payment_for_settled_order_flagged`) and the Mollie dashboard.
+- Limit: a refund issued in the Mollie Dashboard is **not** recorded in the app, neither for flagged nor for paid PayPal payments (only refunds started in the app are settled). The order list keeps showing "Zu prüfen" for such a payment; the Mollie Dashboard is authoritative. The app cannot refund a flagged payment itself.
 - A restaurant shows "Verbindung abgelaufen": Mollie rejected the token refresh; the restaurant reconnects.
 - Rotating `MOLLIE_TOKEN_KEY` invalidates all stored connections; every restaurant must reconnect.

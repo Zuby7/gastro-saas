@@ -8,6 +8,8 @@ const PROGRESS_LABEL: Record<ConnectProgress, string> = {
   details_missing: "Angaben fehlen",
   checking: "Wird von Stripe geprüft",
   blocked: "Von Stripe abgelehnt oder pausiert",
+  paused_by_platform: "Pausiert",
+  rejected_by_platform: "Abgelehnt",
   active: "Aktiv",
 };
 
@@ -15,6 +17,13 @@ const RETURN_MESSAGES: Partial<Record<ConnectProgress, string>> = {
   details_missing: "Es fehlen noch Angaben. Sie können bei Stripe dort weitermachen.",
   checking: "Danke. Stripe prüft Ihre Angaben noch.",
   active: "Geschafft. Ihre Gäste können jetzt online bezahlen (Testmodus).",
+};
+
+const PLATFORM_MESSAGES: Partial<Record<ConnectProgress, string>> = {
+  paused_by_platform:
+    "Dieses Konto ist pausiert. Bitte wenden Sie sich an den Betreiber dieser Anwendung.",
+  rejected_by_platform:
+    "Dieses Konto wurde abgelehnt. Bitte wenden Sie sich an den Betreiber dieser Anwendung.",
 };
 
 const BUTTON_LABEL: Partial<Record<ConnectProgress, string>> = {
@@ -48,6 +57,13 @@ export function StripeSetupCard({
     chargeModel === "direct"
       ? "https://dashboard.stripe.com/"
       : "https://connect.stripe.com/express_login";
+
+  // A plain link: prefetching this route would already query Stripe.
+  const refreshLink = (
+    <a href="/account/payments/return" className="font-medium text-link-foreground underline">
+      Stand aktualisieren
+    </a>
+  );
 
   return (
     <section
@@ -100,13 +116,7 @@ export function StripeSetupCard({
       ) : null}
 
       {progress === "checking" ? (
-        <p className="text-sm text-foreground">
-          Sie müssen gerade nichts tun.{" "}
-          {/* A plain link: prefetching this route would already query Stripe. */}
-          <a href="/account/payments/return" className="font-medium text-link-foreground underline">
-            Stand aktualisieren
-          </a>
-        </p>
+        <p className="text-sm text-foreground">Sie müssen gerade nichts tun. {refreshLink}</p>
       ) : null}
 
       {progress === "blocked" ? (
@@ -124,6 +134,14 @@ export function StripeSetupCard({
             Stripe-Support öffnen (neuer Tab)
           </a>
         </>
+      ) : null}
+
+      {PLATFORM_MESSAGES[progress] ? (
+        <p className="text-sm text-foreground">{PLATFORM_MESSAGES[progress]}</p>
+      ) : null}
+
+      {progress === "blocked" || PLATFORM_MESSAGES[progress] ? (
+        <p className="text-sm text-foreground">{refreshLink}</p>
       ) : null}
 
       {progress === "active" ? (

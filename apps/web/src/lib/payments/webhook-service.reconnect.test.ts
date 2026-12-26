@@ -123,7 +123,12 @@ describe("late payment on the old account after a reset (#258)", () => {
     { model: "destination", account: null, orderStatus: "cancelled" },
     { model: "direct", account: "acct_new", orderStatus: "cancelled" },
     { model: "direct", account: null, orderStatus: "awaiting_payment" },
+    { model: "destination", account: "acct_new", orderStatus: "cancelled", status: "failed" },
+    { model: "destination", account: "acct_new", orderStatus: "cancelled", status: "cancelled" },
+    { model: "direct", account: "acct_new", orderStatus: "cancelled", status: "failed" },
+    { model: "direct", account: "acct_new", orderStatus: "cancelled", status: "cancelled" },
   ])("flags the payment and writes an audit entry: %o", async (scenario) => {
+    payment.status = scenario.status ?? "pending";
     payment.charge_model = scenario.model;
     currentAccount = scenario.account;
     order.status = scenario.orderStatus;

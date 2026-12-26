@@ -53,7 +53,7 @@ The blocker described in the "First deployment attempt" section below (`Dynamic 
 - **Rebuild + redeploy against the real project**: `PROD_SUPABASE_URL`/`PROD_SUPABASE_PUBLISHABLE_KEY`/`PROD_SUPABASE_SECRET_KEY` (repo-root `.env`) were mapped to the app's actual expected build-time env var names (`NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY`) via a small Node wrapper script that reads `.env` and injects them only into the child process's environment (never printed, never written into `apps/web/.env.local`, which stays on local-dev placeholders on purpose). `pnpm run build:cf` then `pnpm run deploy:cf` succeeded: `https://gastro-saas-web.gastro-saas-web.workers.dev`, Version ID `5e82b7fd-4e0d-4543-980a-c10a4ddce632`. Two earlier build attempts failed with a transient `fetch failed` / `ECONNRESET` during `next build`'s static-generation phase reaching the real Supabase project (this incidentally confirms the build was genuinely targeting the real hosted project, not the local placeholder) - the third attempt succeeded with no code change, i.e. a transient network blip, not a real defect.
 - **Connectivity verified via `wrangler tail`** (redacted, no secrets/tokens printed) during real HTTPS requests to the live URL: `/` and `/login` return 200 (`Ok`), `/account` returns a 307 redirect to `/login` (unauthenticated), `/r/trattoria-da-mario` returns 404 (expected - no tenant data exists yet, migrations not applied). No thrown exceptions in any of these; the middleware's Supabase call path executes against the real project's URL.
 - **Migrations against the real project: BLOCKED, needs the DB password (and a Supabase CLI access token)**. `supabase link --project-ref <ref derived from PROD_SUPABASE_URL>` fails immediately with `LegacyPlatformAuthRequiredError` - the Supabase CLI first needs an **account-level personal access token** (`supabase login` or `SUPABASE_ACCESS_TOKEN`) before it will even prompt for the project DB password, and neither that access token nor the DB password exists anywhere in this repo's `.env`/`.env.example` (the DB password is set once at project creation in the Supabase dashboard and was never captured here, per explicit instruction not to invent or guess it). Per explicit instruction, this step was stopped rather than worked around - no login flow attempted, no password guessed. **Seeding is blocked for the same reason** (`supabase/seed.sql` + `upload-dish-media.mjs` need a real `SUPABASE_DB_URL` against the linked project). **End-to-end menu-page verification for `trattoria-da-mario` is therefore also blocked** - the live Worker is reachable and reaches the real (empty) Supabase project, but there is no tenant data yet for that slug to render.
-- **Manual follow-up needed from the user**: supply either (a) a Supabase CLI personal access token (`supabase login` in an interactive session, or set `SUPABASE_ACCESS_TOKEN`) plus the project's DB password, so `supabase link` + `supabase db push` + seeding can run, or (b) run the migration/seed directly via the Supabase dashboard's SQL editor as an alternative. Credential rotation for `CLOUDFLARE_API_TOKEN` (flagged in a prior pass, see `docs/decisions/assumptions.md`) is unchanged and still pending - explicitly deferred by the user for this pass.
+- **Manual follow-up needed from the user**: supply either (a) a Supabase CLI personal access token (`supabase login` in an interactive session, or set `SUPABASE_ACCESS_TOKEN`) plus the project's DB password, so `supabase link` + `supabase db push` + seeding can run (for the initial setup only; see [Migration state of the hosted project](#migration-state-of-the-hosted-project) before using `db push` now), or (b) run the migration/seed directly via the Supabase dashboard's SQL editor as an alternative. Credential rotation for `CLOUDFLARE_API_TOKEN` (flagged in a prior pass, see `docs/decisions/assumptions.md`) is unchanged and still pending - explicitly deferred by the user for this pass.
 
 ## Database migrations
 
@@ -98,11 +98,31 @@ Redeployed with explicit user approval via the same process as the original depl
 
 **Follow-up worth a ticket**: wire a CD step (GitHub Actions, on `push` to `main`, gated behind the same production-approval expectations) so `main` and the live Worker don't silently drift again.
 
+## Migration state of the hosted project
+
+The hosted database has **no `supabase_migrations` schema** (checked read-only on 2026-12-26), so no migration history exists there.
+
+- Determine what is applied from the objects themselves, in the SQL Editor: for example `select to_regclass('public.tenant_mollie_accounts');`, `select proname from pg_proc where pronamespace = 'public'::regnamespace and proname = 'reset_disconnected_connect_account';`, or `information_schema.columns` for a new column. For a changed function body, read it with `pg_get_functiondef()`.
+- Write a history row only if the table already exists:
+
+```sql
+do $$
+begin
+  if to_regclass('supabase_migrations.schema_migrations') is not null then
+    insert into supabase_migrations.schema_migrations (version, name)
+    values ('<version>', '<name>')
+    on conflict (version) do nothing;
+  end if;
+end $$;
+```
+
+- **Do not use `supabase db push` against the hosted project** until a history has been established: it would re-run every migration.
+
 ## Stripe test-mode go-live on the deployed Worker (2026-09-13-2026-10-08)
 
 First real end-to-end attempt of the Stripe Connect onboarding + Checkout flow against the deployed Worker and the hosted Supabase project. Test mode only; no costs incurred. Findings, in the order they surfaced:
 
-1. **Production DB migration drift.** Every migration from `20260820090000` onward had never been applied to the hosted Supabase project, even though the matching app code was deployed (symptom: `23502` not-null violation on `payment_accounts.stripe_account_id`). Detected by probing representative tables via REST (200 vs 404) because `supabase_migrations.schema_migrations` is not exposed via PostgREST. Fixed by concatenating the 15 missing migrations (filename order) into one script and running it in the Supabase SQL Editor. **Follow-up**: add a CI/release-check step that compares the repo's migration list to the hosted project's applied versions, so this cannot silently recur.
+1. **Production DB migration drift.** Every migration from `20260820090000` onward had never been applied to the hosted Supabase project, even though the matching app code was deployed (symptom: `23502` not-null violation on `payment_accounts.stripe_account_id`). Detected by probing representative tables via REST (200 vs 404) because the applied versions cannot be read there (see [Migration state of the hosted project](#migration-state-of-the-hosted-project)). Fixed by concatenating the 15 missing migrations (filename order) into one script and running it in the Supabase SQL Editor. **Follow-up**: add a CI/release-check step that compares the repo's migrations with the objects in the hosted project, so this cannot silently recur.
 2. **Stripe SDK on Cloudflare Workers.** The Stripe Node SDK's default HTTP client uses Node's `https` module, unsupported in workerd; every call failed with "An error occurred with our connection to Stripe". Fixed (PR #151) by `httpClient: Stripe.createFetchHttpClient()` in `apps/web/src/lib/stripe/client.ts`. Same bug class as the `next` middleware `require()` patch and the `sharp` → `@cf-wasm/photon` swap.
 3. **Secrets.** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` are Worker secrets (`wrangler secret put … ` via stdin, never as CLI args or in chat). Lesson: never transcribe a key from a screenshot - look-alike characters (`w`/`W`, `J`/`j`, `B`/`8`) produced an invalid key. Read it from the DOM text instead, then verify with `GET https://api.stripe.com/v1/balance` (expect `livemode: false`) before storing it.
 4. **Accounts v1 support.** New Stripe platforms have `POST /v1/accounts` disabled by default ("Stripe no longer recommends Accounts v1…"). The app's Connect onboarding (ADR-0002, `type: "express"`) uses v1, so the Dashboard feature **Settings → Account features → "Support für Accounts v1"** was enabled for test mode (explicit user approval). **Follow-up worth a ticket**: evaluate migrating onboarding to the Accounts v2 API before any production activation.
@@ -139,15 +159,7 @@ Runbook:
 The hosted Supabase project is not migrated automatically. When to run it relative to the deploy is defined in one place, [Payment release order](#payment-release-order-issues-238-and-195): before the deploy.
 
 1. Run `supabase/migrations/20261121090000_db_hardening_audit_2026_11.sql` once, as a single batch, in the Supabase SQL Editor. The file is additive and idempotent; its header contains the rollback note.
-2. Record the migration so a later `supabase db push` does not re-apply it:
-
-```sql
-insert into supabase_migrations.schema_migrations (version, name)
-values ('20261121090000', 'db_hardening_audit_2026_11')
-on conflict (version) do nothing;
-```
-
-(The table has the columns `version text primary key`, `statements text[]`, `name text`; `statements` may stay null.)
+2. Do not use `supabase db push`; record a history row only as described in [Migration state of the hosted project](#migration-state-of-the-hosted-project).
 
 Verification after running (only the two public guest RPCs may be listed, expected `get_public_legal_page` and `get_public_menu`):
 
@@ -165,16 +177,16 @@ Summary of what `main` contains versus what is known to be applied on the hosted
 
 **Manual steps still required on the hosted Supabase project (SQL Editor, never automatic):**
 
-1. `20261121090000_db_hardening_audit_2026_11.sql` (#205). For the order relative to the deploy see "Payment release order" below. Run the whole file as one batch, then insert the version into `supabase_migrations.schema_migrations` (SQL in "Apply migration 2026-11" above) and run the anon-privilege verification query.
+1. `20261121090000_db_hardening_audit_2026_11.sql` (#205). For the order relative to the deploy see "Payment release order" below. Run the whole file as one batch and run the anon-privilege verification query.
 2. pg_cron schedule from `20260906170000_schedule_analytics_attempt_purge.sql` (#164, issue still open with `status:blocked-on-external`). Treated as **still pending**, not verified: check `select jobname, schedule from cron.job;`. Prerequisite order: `IP_HASH_SECRET` Worker secret, deploy, then the SQL.
-3. Any migration between `20260820090000` and the latest that is missing on the hosted project: compare the repo's `supabase/migrations` list with `supabase_migrations.schema_migrations` (the table can be read in the SQL Editor, not via REST).
+3. Any migration between `20260820090000` and the latest that is missing on the hosted project: check the objects each file in `supabase/migrations` creates or changes (see [Migration state of the hosted project](#migration-state-of-the-hosted-project)).
 4. `20261122090000_rate_limit_cart_scope.sql` (#210). Order against the app deploy does not matter: until it is applied the new-cart limit fails open (logged) and carts keep working.
 
 **Still open operationally:** CD pipeline for the Worker, Sentry (#89), migration-drift check in `/release-check`, Accounts v2 evaluation, `CLOUDFLARE_API_TOKEN` rotation, static CSP still contains `unsafe-inline` (nonce follow-up, see [code-health.md](../development/code-health.md)).
 
 ## Payment release order (issues #238 and #195)
 
-One manual order for the hosted project. Run each file as a whole batch in the SQL Editor (skipping those already recorded in `supabase_migrations.schema_migrations`) and record each version there, as shown for `20261121090000` above.
+One manual order for the hosted project. Run each file as a whole batch in the SQL Editor (skipping those whose objects already exist, see [Migration state of the hosted project](#migration-state-of-the-hosted-project)).
 
 1. `20261121090000_db_hardening_audit_2026_11.sql`
 2. `20261122090000_rate_limit_cart_scope.sql`
@@ -183,8 +195,9 @@ One manual order for the hosted project. Run each file as a whole batch in the S
 5. `20261227090000_refund_lifecycle.sql`
 6. `20261228090000_stripe_reconnect.sql` (#254)
 7. `20261228100000_order_transition_lock.sql` (#246; works with the previously deployed code and with the new code)
-8. `20261229100000_stripe_connect_followups.sql` (#258; works with the previously deployed code and with the new code)
-9. Deploy the application.
-10. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
+8. `20261229090000_flagged_payment_visibility.sql` (#257; works with the previously deployed code, which shows the raw value `review` as payment label until the deploy)
+9. `20261229100000_stripe_connect_followups.sql` (#258; works with the previously deployed code and with the new code)
+10. Deploy the application.
+11. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
 
 The previously deployed code runs on the new schema. The new code does **not** run on the old schema, so never deploy before the migrations.

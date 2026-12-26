@@ -224,6 +224,20 @@ describe("PaymentsPage", () => {
     expect(html).toContain("abgelehnt oder pausiert");
     expect(html).toContain('href="https://support.stripe.com/"');
     expect(html).not.toContain("Weiter bei Stripe");
+    expect(html).toContain('href="/account/payments/return"');
+    expect(html).not.toContain("<button>");
+  });
+
+  it.each([
+    ["platform_paused", "Dieses Konto ist pausiert."],
+    ["rejected.platform_terms_of_service", "Dieses Konto wurde abgelehnt."],
+  ])("refers %s to the operator, not to Stripe support", async (reason, text) => {
+    setup({ account: { ...open, requirements_summary: `disabled_reason=${reason}` } });
+    const html = await render();
+    expect(html).toContain(text);
+    expect(html).toContain("an den Betreiber dieser Anwendung");
+    expect(html).toContain('href="/account/payments/return"');
+    expect(html).not.toContain("support.stripe.com");
     expect(html).not.toContain("<button>");
   });
 
