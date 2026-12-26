@@ -455,5 +455,12 @@
     "labels": ["type:bug", "area:ordering", "priority:high"],
     "milestone": 6,
     "issue": 249
+  },
+  {
+    "file": "docs/tickets/56-epic14-stripe-ein-klick-einrichtung.md",
+    "title": "Online-Zahlungen mit einem Klick einrichten (und getrenntes Stripe-Konto wieder verbinden)",
+    "labels": ["type:feature", "area:payments", "risk:payment"],
+    "milestone": 14,
+    "issue": 254
   }
 ]

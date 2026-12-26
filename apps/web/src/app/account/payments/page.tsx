@@ -1,12 +1,12 @@
-import { CreditCard, FlaskConical } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccountContext } from "@/lib/auth/account-context";
 import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permissions";
-import { OnboardingButton } from "./onboarding-button";
-
 import { isMollieConfigured } from "@/lib/mollie/client";
+import { getConnectProgress, type ConnectProgressRow } from "@/lib/payments/connect-progress";
 import { MollieCard } from "./mollie-card";
+import { StripeSetupCard } from "./stripe-setup-card";
 
 const MOLLIE_FLASH_MESSAGES: Record<string, string> = {
   connected: "Mollie wurde verbunden. PayPal ist aktiv und im Checkout verfügbar.",
@@ -21,19 +21,9 @@ const MOLLIE_FLASH_MESSAGES: Record<string, string> = {
   failed: "Die Verbindung mit Mollie ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
 };
 
-interface PaymentAccountRow {
-  status: "pending" | "restricted" | "enabled";
-  charges_enabled: boolean;
-  payouts_enabled: boolean;
-  requirements_summary: string | null;
-  disconnected_at?: string | null;
+interface PaymentAccountRow extends ConnectProgressRow {
+  charge_model: "destination" | "direct";
 }
-
-const STATUS_LABEL: Record<PaymentAccountRow["status"], string> = {
-  pending: "Onboarding läuft",
-  restricted: "Eingeschränkt: weitere Angaben nötig",
-  enabled: "Aktiv",
-};
 
 /**
  * Ticket #23: Stripe Connect onboarding status + entry point. Gated on
@@ -44,7 +34,7 @@ const STATUS_LABEL: Record<PaymentAccountRow["status"], string> = {
  */
 export default async function PaymentsPage({
   searchParams,
-}: { searchParams?: Promise<{ mollie?: string }> } = {}) {
+}: { searchParams?: Promise<{ mollie?: string; stripe?: string }> } = {}) {
   const { supabase, user, membership } = await getAccountContext();
 
   if (!user) {
@@ -95,14 +85,17 @@ export default async function PaymentsPage({
   const [{ data: account }, canConnect, { data: mollieRows }] = await Promise.all([
     supabase
       .from("payment_accounts")
-      .select("status, charges_enabled, payouts_enabled, requirements_summary, disconnected_at")
+      .select(
+        "stripe_account_id, charge_model, status, requirements_summary, disconnected_at, last_event_at",
+      )
       .eq("tenant_id", membership.tenantId)
       .maybeSingle<PaymentAccountRow>(),
     canConnectPromise,
     supabase.rpc("get_mollie_connection_status", { p_tenant_id: membership.tenantId }),
   ]);
   const mollieStatus = Array.isArray(mollieRows) ? mollieRows[0] : null;
-  const code = (await searchParams)?.mollie;
+  const query = await searchParams;
+  const code = query?.mollie;
   const flashMessage =
     code && Object.hasOwn(MOLLIE_FLASH_MESSAGES, code)
       ? (MOLLIE_FLASH_MESSAGES[code] ?? null)
@@ -126,63 +119,12 @@ export default async function PaymentsPage({
           Test-Modus: Stripe und PayPal verarbeiten nur Testzahlungen. Es fließt kein echtes Geld.
         </p>
 
-        <section
-          aria-labelledby="payments-status-heading"
-          className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-surface p-6"
-        >
-          <h2 id="payments-status-heading" className="text-lg font-medium text-foreground">
-            <CreditCard aria-hidden="true" size={22} />
-            Stripe-Verbindungsstatus
-          </h2>
-
-          <p className="text-sm text-foreground">
-            <span className="font-medium">Status: </span>
-            {!account
-              ? "Nicht verbunden"
-              : account.disconnected_at
-                ? "Getrennt"
-                : STATUS_LABEL[account.status]}
-          </p>
-
-          {account ? (
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-foreground">
-              <dt>Zahlungen möglich</dt>
-              <dd>{account.charges_enabled ? "Ja" : "Nein"}</dd>
-              <dt>Auszahlungen möglich</dt>
-              <dd>{account.payouts_enabled ? "Ja" : "Nein"}</dd>
-              {account.requirements_summary ? (
-                <>
-                  <dt>Offene Anforderungen</dt>
-                  <dd>{account.requirements_summary}</dd>
-                </>
-              ) : null}
-            </dl>
-          ) : (
-            <p className="text-sm text-foreground">Es wurde noch kein Stripe-Konto verbunden.</p>
-          )}
-
-          {account?.disconnected_at ? (
-            <p className="text-sm text-foreground">
-              Die Verbindung wurde in Ihrem Stripe-Konto getrennt. Online-Zahlungen mit Stripe sind
-              deshalb nicht möglich. Bitte wenden Sie sich an den Support, um sie neu einzurichten.
-            </p>
-          ) : canConnect ? (
-            <OnboardingButton
-              label={
-                !account
-                  ? "Verbindung mit Stripe starten"
-                  : account.status === "enabled"
-                    ? "Stripe-Onboarding erneut aufrufen"
-                    : "Onboarding fortsetzen"
-              }
-            />
-          ) : (
-            <p className="text-sm text-foreground">
-              Nur der Inhaber (Owner) kann das Stripe-Konto verbinden oder das Onboarding
-              fortsetzen.
-            </p>
-          )}
-        </section>
+        <StripeSetupCard
+          progress={getConnectProgress(account)}
+          chargeModel={account?.charge_model ?? "direct"}
+          canConnect={canConnect}
+          returned={query?.stripe === "return"}
+        />
         {/* Dormant unless the platform configured Mollie (or a connection already exists). */}
         {isMollieConfigured() || mollieStatus ? (
           <MollieCard

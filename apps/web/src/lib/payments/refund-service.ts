@@ -163,6 +163,15 @@ export class RefundExceedsRemainingAmountError extends Error {
   }
 }
 
+export class RefundAccountDisconnectedError extends Error {
+  constructor(
+    message = "Diese Zahlung lief über ein Stripe-Konto, das nicht mehr mit dieser Anwendung verbunden ist. Bitte erstatten Sie den Betrag direkt in Ihrem eigenen Stripe-Dashboard. Diese Erstattung wird hier nicht angezeigt.",
+  ) {
+    super(message);
+    this.name = "RefundAccountDisconnectedError";
+  }
+}
+
 export class RefundInvalidAmountError extends Error {
   constructor(message = "Der Rückerstattungsbetrag muss größer als 0 sein.") {
     super(message);
@@ -386,6 +395,22 @@ export async function issueRefundForOrder(
   }
   const scope = isMollie ? {} : stripeScope(payment);
   const providerName = isMollie ? "Mollie" : "Stripe";
+
+  // Issue #252: a direct charge lives on the account it was taken on. Without
+  // access to that account the refund cannot succeed, so say so up front.
+  if (!isMollie && payment.charge_model === "direct") {
+    const { data: account } = await supabase
+      .from("payment_accounts")
+      .select("stripe_account_id, disconnected_at")
+      .eq("tenant_id", input.tenantId)
+      .maybeSingle<{ stripe_account_id: string | null; disconnected_at: string | null }>();
+    if (
+      account &&
+      (account.disconnected_at || account.stripe_account_id !== payment.stripe_account_id)
+    ) {
+      throw new RefundAccountDisconnectedError();
+    }
+  }
 
   const { data: existingRefunds } = await supabase
     .from("refunds")

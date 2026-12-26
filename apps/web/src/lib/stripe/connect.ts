@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import type { ChargeModel } from "./charge-model";
+import type { AccountPrefill } from "./prefill";
 import {
   deriveConnectAccountStatus,
   summarizeConnectAccountRequirements,
@@ -27,7 +28,12 @@ interface ConnectAccountSnapshot {
  */
 export async function createConnectedAccount(
   stripe: Stripe,
-  input: { tenantId: string; email?: string | null; chargeModel: ChargeModel },
+  input: {
+    tenantId: string;
+    email?: string | null;
+    chargeModel: ChargeModel;
+    prefill?: AccountPrefill;
+  },
   options?: Stripe.RequestOptions,
 ): Promise<Stripe.Account> {
   return stripe.accounts.create(
@@ -49,6 +55,8 @@ export async function createConnectedAccount(
         transfers: { requested: true },
       },
       metadata: { tenant_id: input.tenantId },
+      // Prefill was only verified for direct-charge accounts.
+      ...(input.chargeModel === "direct" && input.prefill),
     },
     options,
   );

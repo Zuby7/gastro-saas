@@ -39,6 +39,11 @@ vi.mock("@/lib/stripe/connect", () => ({
   createOnboardingAccountLink: (...args: unknown[]) => createOnboardingAccountLinkMock(...args),
 }));
 
+/** The write-once `account_request` snapshot: `.update().eq().is().is()`. */
+const snapshotWrite = {
+  eq: () => ({ is: () => ({ is: async () => ({ error: null }) }) }),
+};
+
 function membershipQueryBuilder(result: { data: { tenant_id: string; role: string } | null }) {
   return {
     select: () => ({
@@ -113,7 +118,8 @@ describe("startStripeOnboardingAction", () => {
               }),
             }),
           }),
-          update: (payload: unknown) => {
+          update: (payload: Record<string, unknown>) => {
+            if (payload.account_request) return snapshotWrite;
             updatedPayload = payload;
             return {
               eq: async () => ({ error: null }),
@@ -201,15 +207,18 @@ describe("startStripeOnboardingAction", () => {
               }),
             }),
           }),
-          update: () => ({
-            eq: async () => {
-              updateCallCount += 1;
-              if (updateShouldFail) {
-                return { error: { message: "simulated DB failure" } };
-              }
-              return { error: null };
-            },
-          }),
+          update: (payload: Record<string, unknown>) =>
+            payload.account_request
+              ? snapshotWrite
+              : {
+                  eq: async () => {
+                    updateCallCount += 1;
+                    if (updateShouldFail) {
+                      return { error: { message: "simulated DB failure" } };
+                    }
+                    return { error: null };
+                  },
+                },
         };
       }
       throw new Error(`unexpected admin table ${table}`);
@@ -291,7 +300,8 @@ describe("startStripeOnboardingAction", () => {
               }),
             }),
           }),
-          update: () => {
+          update: (payload: Record<string, unknown>) => {
+            if (payload.account_request) return snapshotWrite;
             adminUpdateCallCount += 1;
             return { eq: async () => ({ error: null }) };
           },

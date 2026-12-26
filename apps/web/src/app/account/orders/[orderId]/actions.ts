@@ -10,6 +10,7 @@ import {
   DuplicateRefundRequestError,
   issueRefundForOrder,
   PaymentNotRefundableError,
+  RefundAccountDisconnectedError,
   RefundAwaitingReconciliationError,
   RefundExceedsRemainingAmountError,
   RefundInvalidAmountError,
@@ -94,6 +95,7 @@ export async function issueRefundAction(
     if (
       error instanceof RefundExceedsRemainingAmountError ||
       error instanceof PaymentNotRefundableError ||
+      error instanceof RefundAccountDisconnectedError ||
       error instanceof RefundInvalidAmountError ||
       error instanceof RefundAwaitingReconciliationError ||
       error instanceof DuplicateRefundRequestError ||

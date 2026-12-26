@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { roleLabel } from "@/lib/auth/role-labels";
+import { hasTenantPermission } from "@/lib/auth/permissions";
 import { ACCOUNT_NOTICE_PARAM, accountNoticeMessage } from "@/lib/tenant/account-notices";
 import { logoutAction } from "./actions";
 import { CreateTenantForm } from "./create-tenant-form";
@@ -65,6 +66,20 @@ export default async function AccountPage({
         .returns<RoleRow[]>()
     : { data: [] as RoleRow[] };
 
+  // Hint for owners while guests cannot pay online. Database only, no Stripe call.
+  let needsPaymentSetup = false;
+  if (
+    membership &&
+    (await hasTenantPermission(supabase, membership.tenant_id, "payments.connect"))
+  ) {
+    const { data: account, error } = await supabase
+      .from("payment_accounts")
+      .select("charges_enabled")
+      .eq("tenant_id", membership.tenant_id)
+      .maybeSingle<{ charges_enabled: boolean }>();
+    needsPaymentSetup = !error && !account?.charges_enabled;
+  }
+
   return (
     <main className="min-h-screen bg-surface-secondary">
       <div className="mx-auto flex max-w-4xl flex-col gap-6 p-8">
@@ -119,6 +134,17 @@ export default async function AccountPage({
                 : undefined
             }
           />
+        ) : null}
+        {needsPaymentSetup ? (
+          <aside
+            aria-label="Online-Zahlungen einrichten"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-500 bg-warning-500/10 p-4 text-sm text-foreground"
+          >
+            <p>Ihre Gäste können noch nicht online bezahlen.</p>
+            <Link href="/account/payments" className="font-medium text-link-foreground underline">
+              Zahlungen einrichten
+            </Link>
+          </aside>
         ) : null}
         {membership?.tenants ? (
           <nav className="flex flex-wrap gap-3" aria-label="Schnellzugriff">

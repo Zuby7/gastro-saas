@@ -78,8 +78,10 @@ export function MollieCard({
       </h2>
 
       <p className="text-sm text-foreground">
-        Verbinden Sie Ihr Mollie-Konto und aktivieren Sie dort PayPal als Zahlungsart. Dafür
-        brauchen Sie ein PayPal-Geschäftskonto.
+        Sie werden zu Mollie weitergeleitet, melden sich dort an oder legen ein Konto an und
+        erlauben die Verbindung. Aktivieren Sie dann in Mollie PayPal als Zahlungsart. Dafür
+        brauchen Sie ein PayPal-Geschäftskonto. Die Gebühren berechnen Mollie und PayPal Ihrem
+        Restaurant.
       </p>
 
       {flashMessage ? (
@@ -100,9 +102,13 @@ export function MollieCard({
         <div className="flex flex-wrap items-start gap-3">
           <a
             href="/account/payments/mollie/connect"
-            className="rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700"
+            className={
+              !connected || needsReauth
+                ? "rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700"
+                : "rounded-md border border-neutral-300 px-4 py-2 font-medium text-foreground"
+            }
           >
-            {connected ? "Mollie erneut verbinden" : "PayPal über Mollie verbinden"}
+            {connected ? "Mollie erneut verbinden" : "PayPal aktivieren"}
           </a>
 
           {connected ? (

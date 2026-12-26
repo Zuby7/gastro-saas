@@ -102,7 +102,7 @@ describe("startStripeOnboardingAction -- remaining branches", () => {
 
     const result = await startStripeOnboardingAction({}, new FormData());
 
-    expect(result.error).toContain("konnte nicht angelegt werden");
+    expect(result.error).toContain("konnte nicht gestartet werden");
     expect(result.error).not.toContain("rls denied");
     expect(createConnectedAccountMock).not.toHaveBeenCalled();
     expect(createOnboardingAccountLinkMock).not.toHaveBeenCalled();
