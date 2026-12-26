@@ -38,10 +38,11 @@ Hinweis (Stand 2026-12-25): Beim Abgleich mit dem Code wurden #58, #59, #67, #83
 
 | Ticket                                    | Stand                                                   |
 | ----------------------------------------- | ------------------------------------------------------- |
+| #246 Zahlung und Stornierung gleichzeitig | umgesetzt (Testmodus), Migration `20261228100000` nötig |
 | #238 Stripe Direct Charges                | umgesetzt (Testmodus), Migrationen vor dem Deploy nötig |
 | #195, #200 PayPal über Mollie             | wartet auf Mollie-Account, OAuth-App und Worker-Secrets |
 | #164 pg_cron Purge                        | SQL muss in der gehosteten DB ausgeführt werden         |
 | #35, #37, #89 Monitoring, Release, Sentry | vor Produktionsstart, Dienst-Anmeldung nötig            |
 | #39 Fehlerbehandlung Integrationen        | nach dem MVP                                            |
 
-Zusätzlich offen, ohne Ticket: Die Migrationen `20261121090000`, `20261122090000`, beide vom `20261226` und `20261227090000` müssen auf der gehosteten DB angewendet werden, Reihenfolge unter "Payment release order" in `docs/operations/deployment-strategy.md`.
+Zusätzlich offen, ohne Ticket: Die Migrationen `20261121090000`, `20261122090000`, beide vom `20261226`, `20261227090000` und `20261228100000` müssen auf der gehosteten DB angewendet werden, Reihenfolge unter "Payment release order" in `docs/operations/deployment-strategy.md`.
