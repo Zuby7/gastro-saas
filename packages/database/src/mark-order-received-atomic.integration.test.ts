@@ -237,18 +237,61 @@ describe.skipIf(!dbAvailable)("mark_order_received_and_paid() (issue #90)", () =
       `select mark_order_received_and_paid($1, $2, $3, $4)`,
       [seed.tenantId, seed.orderId, seed.paymentId, "pi_test_new"],
     );
-    // The order_status_events insert still succeeds (order_status_events has
-    // no idea the payment is already paid), so the RPC still reports true --
-    // but the payments UPDATE's `where ... and status = 'pending'` guard
-    // means the already-paid row's stripe_payment_intent_id is left
-    // untouched rather than silently overwritten.
-    expect(result.rows[0]?.mark_order_received_and_paid).toBe(true);
+    // Issue #257: no payment row changes, so the order must not move either.
+    expect(result.rows[0]?.mark_order_received_and_paid).toBe(false);
+
+    const order = await admin.query<{ status: string }>(`select status from orders where id = $1`, [
+      seed.orderId,
+    ]);
+    expect(order.rows[0]?.status).toBe("awaiting_payment");
 
     const payment = await admin.query<{ stripe_payment_intent_id: string | null }>(
       `select stripe_payment_intent_id from payments where id = $1`,
       [seed.paymentId],
     );
     expect(payment.rows[0]?.stripe_payment_intent_id).toBeNull();
+  });
+
+  it("leaves a waiting order untouched when its payment is flagged for review (issue #257)", async () => {
+    fixture = await seedTwoTenantFixture(admin);
+    const seed = await seedAwaitingPaymentOrder(admin, fixture.tenantA.tenantId);
+    await admin.query(`update payments set status = 'flagged_for_review' where id = $1`, [
+      seed.paymentId,
+    ]);
+
+    const result = await admin.query<{ mark_order_received_and_paid: boolean }>(
+      `select mark_order_received_and_paid($1, $2, $3, $4)`,
+      [seed.tenantId, seed.orderId, seed.paymentId, "pi_test_new"],
+    );
+    expect(result.rows[0]?.mark_order_received_and_paid).toBe(false);
+
+    const state = await admin.query<{ order_status: string; payment_status: string }>(
+      `select o.status as order_status, p.status as payment_status
+         from orders o join payments p on p.order_id = o.id where o.id = $1`,
+      [seed.orderId],
+    );
+    expect(state.rows[0]).toEqual({
+      order_status: "awaiting_payment",
+      payment_status: "flagged_for_review",
+    });
+  });
+
+  it("never confirms another tenant's order or payment (cross-tenant isolation)", async () => {
+    fixture = await seedTwoTenantFixture(admin);
+    const seed = await seedAwaitingPaymentOrder(admin, fixture.tenantB.tenantId);
+
+    const result = await admin.query<{ mark_order_received_and_paid: boolean }>(
+      `select mark_order_received_and_paid($1, $2, $3, $4)`,
+      [fixture.tenantA.tenantId, seed.orderId, seed.paymentId, "pi_test_new"],
+    );
+    expect(result.rows[0]?.mark_order_received_and_paid).toBe(false);
+
+    const state = await admin.query<{ order_status: string; payment_status: string }>(
+      `select o.status as order_status, p.status as payment_status
+         from orders o join payments p on p.order_id = o.id where o.id = $1`,
+      [seed.orderId],
+    );
+    expect(state.rows[0]).toEqual({ order_status: "awaiting_payment", payment_status: "pending" });
   });
 
   it("is only callable by service_role, never by an authenticated session directly", async () => {

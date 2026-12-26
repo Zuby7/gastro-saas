@@ -265,6 +265,67 @@ describe("the order moves on while the payment is being confirmed", () => {
   });
 });
 
+describe("the database declines because the payment is no longer pending (issue #257)", () => {
+  it("acknowledges a flagged payment of a waiting order without moving either", async () => {
+    payment().status = "flagged_for_review";
+    world.rpcDeclines = true;
+
+    await handle(completed());
+
+    expect(world.order!.status).toBe("awaiting_payment");
+    expect(payment()).toMatchObject({
+      status: "flagged_for_review",
+      stripe_payment_intent_id: "pi_test_abc",
+    });
+    expect(actions()).toEqual([]);
+    expect(emailMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["failed", "cancelled"])("flags a %s payment of a waiting order", async (status) => {
+    payment().status = status;
+    world.rpcDeclines = true;
+
+    await handle(completed());
+
+    expect(payment().status).toBe("flagged_for_review");
+    expect(actions()).toEqual(["payment_for_settled_order_flagged"]);
+    expect(emailMock).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges an already paid payment without changing anything", async () => {
+    payment().status = "paid";
+    world.rpcDeclines = true;
+
+    await handle(completed());
+
+    expect(updates).toEqual([]);
+    expect(actions()).toEqual([]);
+  });
+});
+
+describe("a paid session with a mismatching tenant or account (issue #257)", () => {
+  const foreign = { metadata: { tenant_id: "other", order_id: "order-1" } };
+
+  it.each(["failed", "cancelled"])("flags a %s payment and audits it once", async (status) => {
+    payment().status = status;
+
+    await handle(completed(foreign));
+    await handle(completed(foreign));
+
+    expect(payment().status).toBe("flagged_for_review");
+    expect(actions()).toEqual(["payment_webhook_tenant_mismatch_flagged"]);
+  });
+
+  it("leaves a closed payment alone when the session is not paid", async () => {
+    payment().status = "failed";
+
+    await handle(completed({ ...foreign, payment_status: "unpaid" }));
+
+    expect(payment().status).toBe("failed");
+    expect(actions()).toEqual([]);
+  });
+});
+
 describe("closed as unpaid, then confirmed as paid", () => {
   it("flags an expired-then-paid payment exactly once", async () => {
     await handle(expired());

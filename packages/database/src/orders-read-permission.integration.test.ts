@@ -372,6 +372,74 @@ describe.skipIf(!dbAvailable)(
 
         expect(result.rows).toHaveLength(0);
       });
+
+      async function statusOf(userId: string, tenantId: string, orderId: string) {
+        const result = await queryAsUser(
+          admin,
+          userId,
+          `select payment_status from get_tenant_order_payment_statuses($1, $2)`,
+          [tenantId, [orderId]],
+        );
+        return result.rows.map((row) => row.payment_status);
+      }
+
+      async function providerRefund(paymentId: string, amountCents: number) {
+        await admin.query(
+          `select * from record_provider_refund($1, $2, $3, 'EUR', 'succeeded', null)`,
+          [paymentId, `re_test_${randomUUID().replace(/-/g, "")}`, amountCents],
+        );
+      }
+
+      async function flag(paymentId: string) {
+        await admin.query(`update payments set status = 'flagged_for_review' where id = $1`, [
+          paymentId,
+        ]);
+      }
+
+      it("reports a flagged payment and its refunds as under review, never as paid (issue #257)", async () => {
+        const seed = await seedFixtureWithStaff();
+        fixture = seed.fixture;
+        const tenantId = fixture.tenantA.tenantId;
+        const orderId = await seedOrder(admin, tenantId, "cancelled");
+        const paymentId = await seedPaidPayment(admin, tenantId, orderId, 1500);
+        await flag(paymentId);
+
+        expect(await statusOf(seed.staffAId, tenantId, orderId)).toEqual(["review"]);
+        await providerRefund(paymentId, 500);
+        expect(await statusOf(seed.staffAId, tenantId, orderId)).toEqual([
+          "review_partially_refunded",
+        ]);
+        await providerRefund(paymentId, 1000);
+        expect(await statusOf(seed.staffAId, tenantId, orderId)).toEqual(["review_refunded"]);
+      });
+
+      it("shows a flagged double payment until it is refunded, then the paid one (issue #257)", async () => {
+        const seed = await seedFixtureWithStaff();
+        fixture = seed.fixture;
+        const tenantId = fixture.tenantA.tenantId;
+        const orderId = await seedOrder(admin, tenantId, "received");
+        const flaggedId = await seedPaidPayment(admin, tenantId, orderId, 1500);
+        await flag(flaggedId);
+        await seedPaidPayment(admin, tenantId, orderId, 1500);
+
+        expect(await statusOf(seed.staffAId, tenantId, orderId)).toEqual(["review"]);
+        await providerRefund(flaggedId, 1500);
+        expect(await statusOf(seed.staffAId, tenantId, orderId)).toEqual(["paid"]);
+      });
+
+      it("never returns another tenant's flagged payment (cross-tenant isolation, issue #257)", async () => {
+        const seed = await seedFixtureWithStaff();
+        fixture = seed.fixture;
+        const tenantB = fixture.tenantB.tenantId;
+        const orderIdB = await seedOrder(admin, tenantB, "cancelled");
+        await flag(await seedPaidPayment(admin, tenantB, orderIdB, 1500));
+
+        expect(await statusOf(seed.staffAId, fixture.tenantA.tenantId, orderIdB)).toEqual([]);
+        await expect(statusOf(seed.staffAId, tenantB, orderIdB)).rejects.toThrow(
+          /insufficient_privilege|Missing permission/i,
+        );
+        expect(await statusOf(seed.staffBId, tenantB, orderIdB)).toEqual(["review"]);
+      });
     });
   },
 );

@@ -86,6 +86,9 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   partially_refunded: "Teilweise erstattet",
   refunded: "Erstattet",
   failed: "Zahlung fehlgeschlagen",
+  review: "Zu prüfen",
+  review_partially_refunded: "Zu prüfen, teilweise erstattet",
+  review_refunded: "Zu prüfen, erstattet",
 };
 
 export function paymentStatusLabel(status: string): string {

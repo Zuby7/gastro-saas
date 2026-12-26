@@ -247,6 +247,87 @@ export interface PaymentRefundSummary {
   }>;
 }
 
+type RefundEntry = PaymentRefundSummary["refunds"][number];
+
+export interface FlaggedPaymentSummary {
+  paymentId: string;
+  amountCents: number;
+  currency: string;
+  provider: string;
+  refunds: RefundEntry[];
+}
+
+async function readRefunds(
+  supabase: SupabaseClient,
+  tenantId: string,
+  paymentId: string,
+): Promise<RefundEntry[]> {
+  const { data: refunds } = await supabase
+    .from("refunds")
+    .select(
+      "id, amount_cents, currency, reason, status, stripe_refund_id, actor_user_id, created_at",
+    )
+    .eq("tenant_id", tenantId)
+    .eq("payment_id", paymentId)
+    .order("created_at", { ascending: false })
+    .returns<
+      Array<{
+        id: string;
+        amount_cents: number;
+        currency: string;
+        reason: string;
+        status: string;
+        stripe_refund_id: string | null;
+        actor_user_id: string | null;
+        created_at: string;
+      }>
+    >();
+
+  return (refunds ?? []).map((row) => ({
+    id: row.id,
+    amountCents: row.amount_cents,
+    currency: row.currency,
+    reason: row.reason,
+    status: row.status,
+    stripeRefundId: row.stripe_refund_id,
+    actorUserId: row.actor_user_id,
+    createdAt: row.created_at,
+  }));
+}
+
+/**
+ * The order's `flagged_for_review` payments with their refund history (#257),
+ * read with the caller's RLS-scoped client like the summary below. They are
+ * shown only: the app cannot refund a payment that is not `paid`.
+ */
+export async function getFlaggedPaymentSummaries(
+  supabase: SupabaseClient,
+  params: { tenantId: string; orderId: string },
+): Promise<FlaggedPaymentSummary[]> {
+  const { data, error } = await supabase
+    .from("payments")
+    .select("id, amount_cents, currency, provider")
+    .eq("tenant_id", params.tenantId)
+    .eq("order_id", params.orderId)
+    .eq("status", "flagged_for_review")
+    .order("created_at", { ascending: false })
+    .returns<Array<{ id: string; amount_cents: number; currency: string; provider?: string }>>();
+
+  if (error) {
+    throw new Error("Die zu prüfenden Zahlungen konnten nicht geladen werden.");
+  }
+
+  return Promise.all(
+    (data ?? []).map(async (payment) => ({
+      paymentId: payment.id,
+      amountCents: payment.amount_cents,
+      currency: payment.currency,
+      provider: payment.provider ?? "stripe",
+      refunds: await readRefunds(supabase, params.tenantId, payment.id),
+    })),
+  );
+}
+
 /**
  * Reads the order's latest `paid` payment plus its full refund history,
  * through the caller's own RLS-scoped session client (`payments_select_payments_read`/
@@ -273,34 +354,13 @@ export async function getPaymentRefundSummary(
     return null;
   }
 
-  const { data: refunds } = await supabase
-    .from("refunds")
-    .select(
-      "id, amount_cents, currency, reason, status, stripe_refund_id, actor_user_id, created_at",
-    )
-    .eq("tenant_id", params.tenantId)
-    .eq("payment_id", payment.id)
-    .order("created_at", { ascending: false })
-    .returns<
-      Array<{
-        id: string;
-        amount_cents: number;
-        currency: string;
-        reason: string;
-        status: string;
-        stripe_refund_id: string | null;
-        actor_user_id: string | null;
-        created_at: string;
-      }>
-    >();
-
-  const rows = refunds ?? [];
+  const rows = await readRefunds(supabase, params.tenantId, payment.id);
   const refundedOrReservedCents = rows
     .filter(
       (row) =>
         row.status === "pending" || row.status === "succeeded" || row.status === "unconfirmed",
     )
-    .reduce((sum, row) => sum + row.amount_cents, 0);
+    .reduce((sum, row) => sum + row.amountCents, 0);
 
   return {
     paymentId: payment.id,
@@ -310,16 +370,7 @@ export async function getPaymentRefundSummary(
     // Refunds issued at the provider can exceed what was left over.
     remainingRefundableCents: Math.max(0, payment.amount_cents - refundedOrReservedCents),
     provider: payment.provider ?? "stripe",
-    refunds: rows.map((row) => ({
-      id: row.id,
-      amountCents: row.amount_cents,
-      currency: row.currency,
-      reason: row.reason,
-      status: row.status,
-      stripeRefundId: row.stripe_refund_id,
-      actorUserId: row.actor_user_id,
-      createdAt: row.created_at,
-    })),
+    refunds: rows,
   };
 }
 

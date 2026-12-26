@@ -3,7 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permissions";
 import { getCurrentMembership } from "@/lib/tenant/current-membership";
-import { getPaymentRefundSummary } from "@/lib/payments/refund-service";
+import {
+  getFlaggedPaymentSummaries,
+  getPaymentRefundSummary,
+  type PaymentRefundSummary,
+} from "@/lib/payments/refund-service";
 import { RefundForm } from "./refund-form";
 import { RefundStatusRefresh } from "./refund-status-refresh";
 import { formatPrice } from "@/lib/public-menu/format";
@@ -30,6 +34,50 @@ const REFUND_STATUS_LABEL: Record<string, string> = {
   // (Opus epic-7 batch review finding 1).
   unconfirmed: "Ungeklärt (manuell prüfen)",
 };
+
+function RefundHistory({ refunds }: { refunds: PaymentRefundSummary["refunds"] }) {
+  if (refunds.length === 0) {
+    return <p className="text-sm text-foreground">Bisher keine Rückerstattungen.</p>;
+  }
+
+  return (
+    <div className="data-scroll" role="region" aria-label="Rückerstattungshistorie" tabIndex={0}>
+      <table className="w-full text-left text-sm text-foreground">
+        <caption className="sr-only">Rückerstattungshistorie</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="py-1">
+              Betrag
+            </th>
+            <th scope="col" className="py-1">
+              Grund
+            </th>
+            <th scope="col" className="py-1">
+              Status
+            </th>
+            <th scope="col" className="py-1">
+              Zeitpunkt
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {refunds.map((refund) => (
+            <tr key={refund.id} className="border-t border-neutral-200">
+              <td className="py-1">{formatPrice(refund.amountCents, refund.currency)}</td>
+              <td className="py-1">{refund.reason}</td>
+              <td className="py-1">
+                {refund.status === "pending" && refund.stripeRefundId
+                  ? "In Bearbeitung"
+                  : (REFUND_STATUS_LABEL[refund.status] ?? refund.status)}
+              </td>
+              <td className="py-1">{new Date(refund.createdAt).toLocaleString("de-DE")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /**
  * Minimal staff-facing order detail + refund admin view (ticket #26). Epic 8
@@ -100,6 +148,10 @@ export default async function OrderDetailPage({
     tenantId: membership.tenantId,
     orderId: order.id,
   });
+  const flagged = await getFlaggedPaymentSummaries(supabase, {
+    tenantId: membership.tenantId,
+    orderId: order.id,
+  });
 
   let canRefund = false;
   try {
@@ -160,7 +212,25 @@ export default async function OrderDetailPage({
             Zahlung &amp; Rückerstattungen
           </h2>
 
-          {!summary ? (
+          {flagged.map((payment) => (
+            <div key={payment.paymentId} className="flex flex-col gap-2">
+              <h3 className="font-medium text-foreground">Zu prüfen</h3>
+              <p className="text-sm text-foreground">
+                Diese Zahlung ist zur Prüfung markiert und zählt nicht als bezahlt. Bitte prüfen Sie
+                sie beim Zahlungsanbieter und erstatten Sie dort bei Bedarf.
+                {payment.provider === "mollie"
+                  ? " Erstattungen aus dem Mollie-Dashboard werden hier nicht angezeigt."
+                  : ""}
+              </p>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-foreground">
+                <dt>Angeforderter Betrag</dt>
+                <dd>{formatPrice(payment.amountCents, payment.currency)}</dd>
+              </dl>
+              <RefundHistory refunds={payment.refunds} />
+            </div>
+          ))}
+
+          {!summary && flagged.length > 0 ? null : !summary ? (
             <p className="text-sm text-foreground">
               Für diese Bestellung liegt keine bezahlte Zahlung vor.
             </p>
@@ -175,54 +245,7 @@ export default async function OrderDetailPage({
                 <dd>{formatPrice(summary.remainingRefundableCents, summary.currency)}</dd>
               </dl>
 
-              {summary.refunds.length > 0 ? (
-                <div
-                  className="data-scroll"
-                  role="region"
-                  aria-label="Rückerstattungshistorie"
-                  tabIndex={0}
-                >
-                  <table className="w-full text-left text-sm text-foreground">
-                    <caption className="sr-only">Rückerstattungshistorie</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col" className="py-1">
-                          Betrag
-                        </th>
-                        <th scope="col" className="py-1">
-                          Grund
-                        </th>
-                        <th scope="col" className="py-1">
-                          Status
-                        </th>
-                        <th scope="col" className="py-1">
-                          Zeitpunkt
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.refunds.map((refund) => (
-                        <tr key={refund.id} className="border-t border-neutral-200">
-                          <td className="py-1">
-                            {formatPrice(refund.amountCents, refund.currency)}
-                          </td>
-                          <td className="py-1">{refund.reason}</td>
-                          <td className="py-1">
-                            {refund.status === "pending" && refund.stripeRefundId
-                              ? "In Bearbeitung"
-                              : (REFUND_STATUS_LABEL[refund.status] ?? refund.status)}
-                          </td>
-                          <td className="py-1">
-                            {new Date(refund.createdAt).toLocaleString("de-DE")}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-sm text-foreground">Bisher keine Rückerstattungen.</p>
-              )}
+              <RefundHistory refunds={summary.refunds} />
 
               {canRefund &&
               summary.provider === "mollie" &&

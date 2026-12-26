@@ -46,6 +46,7 @@ describe("order status labels", () => {
   it("labels payment statuses with a fallback", () => {
     expect(paymentStatusLabel("paid")).toBe("Bezahlt");
     expect(paymentStatusLabel("unpaid")).toBe("Nicht bezahlt");
+    expect(paymentStatusLabel("review")).toBe("Zu prüfen");
     expect(paymentStatusLabel("weird")).toBe("weird");
   });
 });
