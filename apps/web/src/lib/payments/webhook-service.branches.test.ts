@@ -98,19 +98,32 @@ function makeAdmin() {
             },
             update: (payload: Record<string, unknown>) => {
               paymentUpdates.push(payload);
-              const filters: Record<string, unknown> = {};
+              const filters: Array<[string, unknown[]]> = [];
               const query = {
                 eq: (column: string, value: unknown) => {
-                  filters[column] = value;
+                  filters.push([column, [value]]);
                   return query;
                 },
+                in: (column: string, values: unknown[]) => {
+                  filters.push([column, values]);
+                  return query;
+                },
+                is: (column: string, value: unknown) => {
+                  filters.push([column, [value]]);
+                  return query;
+                },
+                select: () => query,
                 then: (resolve: (result: unknown) => unknown) => {
                   const payment = scenario.payment;
                   const matches =
                     payment !== null &&
-                    Object.entries(filters).every(([column, value]) => payment[column] === value);
-                  if (!scenario.paymentUpdateError && matches) Object.assign(payment, payload);
-                  return Promise.resolve({ error: scenario.paymentUpdateError }).then(resolve);
+                    filters.every(([column, values]) => values.includes(payment[column]));
+                  const error = scenario.paymentUpdateError;
+                  if (!error && matches) Object.assign(payment, payload);
+                  return Promise.resolve({
+                    data: !error && matches ? [{ id: payment.id }] : [],
+                    error,
+                  }).then(resolve);
                 },
               };
               return query;
@@ -148,6 +161,11 @@ function makeAdmin() {
     },
     rpc: async (fn: string, params: Record<string, unknown>) => {
       rpcCalls.push({ fn, params });
+      // A declined call means the order moved on before the RPC ran.
+      if (scenario.rpcResult.data === false && scenario.order) {
+        scenario.order.status = "received";
+        if (scenario.payment) scenario.payment.status = "paid";
+      }
       return scenario.rpcResult;
     },
   };
