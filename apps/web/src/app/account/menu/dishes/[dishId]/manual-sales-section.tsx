@@ -131,31 +131,33 @@ export function ManualSalesSection({ dishId, entries }: ManualSalesSectionProps)
       </form>
 
       {entries.length > 0 ? (
-        <table className="w-full text-left text-sm text-foreground">
-          <caption className="sr-only">Zuletzt nachgetragene Verkäufe für dieses Gericht</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="py-1">
-                Datum
-              </th>
-              <th scope="col" className="py-1">
-                Anzahl
-              </th>
-              <th scope="col" className="py-1">
-                Kanal/Quelle
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((entry) => (
-              <tr key={entry.id} className="border-t border-neutral-200">
-                <td className="py-1">{formatDate(entry.sale_date)}</td>
-                <td className="py-1">{entry.quantity}</td>
-                <td className="py-1">{entry.channel ?? "-"}</td>
+        <div className="data-scroll" role="region" aria-label="Nachgetragene Verkäufe" tabIndex={0}>
+          <table className="w-full text-left text-sm text-foreground">
+            <caption className="sr-only">Zuletzt nachgetragene Verkäufe für dieses Gericht</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="py-1">
+                  Datum
+                </th>
+                <th scope="col" className="py-1">
+                  Anzahl
+                </th>
+                <th scope="col" className="py-1">
+                  Kanal/Quelle
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <tr key={entry.id} className="border-t border-neutral-200">
+                  <td className="py-1">{formatDate(entry.sale_date)}</td>
+                  <td className="py-1">{entry.quantity}</td>
+                  <td className="py-1">{entry.channel ?? "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="text-sm text-foreground-secondary">Noch keine manuellen Verkäufe erfasst.</p>
       )}

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { BRAND_NAME, DEMO_HREF, FAQS, PAYMENT_METHODS } from "./_landing/content";
 import Home from "./page";
@@ -16,7 +16,7 @@ describe("Home (Startseite / marketing landing page)", () => {
     const { container } = render(<Home />);
 
     const h2s = screen.getAllByRole("heading", { level: 2 });
-    expect(h2s.length).toBeGreaterThanOrEqual(9);
+    expect(h2s.length).toBeGreaterThanOrEqual(7);
     // Every section with a heading is labelled by it.
     for (const h2 of h2s) {
       expect(container.querySelector(`[aria-labelledby="${h2.id}"]`)).not.toBeNull();
@@ -98,16 +98,21 @@ describe("Home (Startseite / marketing landing page)", () => {
     const { container } = render(<Home />);
 
     const images = Array.from(container.querySelectorAll("img"));
-    expect(images.length).toBeGreaterThanOrEqual(8);
+    expect(images.map((img) => img.getAttribute("src"))).toEqual([
+      "/landing/table-service.webp",
+      "/landing/dish.png",
+      "/landing/basket.png",
+      "/landing/checkout.png",
+    ]);
     for (const img of images) {
       expect(img.getAttribute("alt")?.length ?? 0).toBeGreaterThan(10);
       expect(img.getAttribute("width")).toBeTruthy();
       expect(img.getAttribute("height")).toBeTruthy();
-      expect(img.getAttribute("src")).toMatch(/^\/landing\/[a-z-]+\.webp$/);
+      expect(img.getAttribute("src")).toMatch(/^\/landing\/[a-z-]+\.(webp|png)$/);
       expect(img.getAttribute("decoding")).toBe("async");
     }
     const lazy = images.filter((img) => img.getAttribute("loading") === "lazy");
-    expect(lazy.length).toBeGreaterThanOrEqual(6);
+    expect(lazy.length).toBe(images.length - 1);
   });
 
   it("uses a single high-priority restaurant photo and hides decorative icons", () => {
@@ -124,11 +129,32 @@ describe("Home (Startseite / marketing landing page)", () => {
     expect(container.textContent).not.toMatch(new RegExp("[\u2013\u2014]"));
   });
 
-  it("invents no prices, statistics or contact data", () => {
+  it("keeps example amounts inside the labelled demo, not in marketing copy", () => {
     const { container } = render(<Home />);
-    const text = container.textContent ?? "";
+    const demo = screen.getByRole("region", { name: "Bestellungen in der Küche" });
+    expect(demo).toHaveTextContent("Beispieldaten");
+    const text = Array.from(container.querySelectorAll("main > section"))
+      .filter((s) => s !== demo)
+      .map((s) => s.textContent)
+      .join("");
 
     expect(text).not.toMatch(/€|EUR|\d+\s?%|@|\+49|tel\./i);
+  });
+
+  it("moves sample orders locally through all stages without staff links and resets", () => {
+    render(<Home />);
+    const board = within(screen.getByRole("region", { name: "Bestellungen in der Küche" }));
+    for (const action of ["Annehmen", "Zubereitung starten", "Fertig melden", "Abschließen"]) {
+      fireEvent.click(
+        board.getByRole("button", { name: "Bestellung von Mia Hoffmann: " + action }),
+      );
+    }
+    expect(board.queryByText("Mia Hoffmann")).toBeNull();
+    fireEvent.click(board.getByRole("button", { name: /Verlauf/ }));
+    expect(board.getByText("Mia Hoffmann")).toBeVisible();
+    expect(board.queryByRole("link")).toBeNull();
+    fireEvent.click(board.getByRole("button", { name: "Demo zurücksetzen" }));
+    expect(board.getByRole("button", { name: /Mia Hoffmann: Annehmen/ })).toBeVisible();
   });
 
   it("has a footer link to the cookie settings", () => {

@@ -161,7 +161,7 @@
 .product-grid,
 .setup ol {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.75rem;
   margin-top: 2.5rem;
 }
@@ -173,6 +173,10 @@
 .product-grid section {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+}
+.product-grid section p {
+  max-width: 28rem;
 }
 .landing .kicker,
 .setup li span {
@@ -192,20 +196,22 @@
   margin-bottom: 1.6rem;
 }
 .product-grid img,
-.showcase img,
-.mobile-pair img {
-  width: 100%;
+.checkout-preview img {
+  width: min(100%, 350px);
   height: auto;
   border-radius: 8px;
-  border: 1px solid var(--rule);
 }
 .product-grid img {
-  margin-top: auto;
+  margin: auto;
+  align-self: center;
+}
+.checkout-preview img {
+  margin-inline: auto;
 }
 .showcase {
   background: var(--surface-secondary);
 }
-.showcase img {
+.showcase .kitchen {
   margin-top: 2rem;
 }
 .split-row {
@@ -214,25 +220,12 @@
   align-items: center;
   gap: 4rem;
 }
-.split-row ul,
-.mobile-pair {
+.split-row ul {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
   margin: 1.5rem 0;
   font-weight: 600;
-}
-.mobile-pair {
-  flex-wrap: nowrap;
-  justify-content: center;
-  margin: 0;
-  align-items: flex-start;
-}
-.mobile-pair img {
-  width: min(46%, 222px);
-}
-.mobile-pair img:last-child {
-  margin-top: 2.5rem;
 }
 .setup {
   background: var(--pine);
@@ -313,9 +306,6 @@
   .dining > img {
     object-position: 55% center;
   }
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .split-row {
     gap: 2rem;
   }
@@ -390,8 +380,13 @@
     font-size: 1.125rem;
   }
   .product-grid {
-    gap: 1.6rem 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
     margin-top: 1.6rem;
+  }
+  .product-grid img {
+    max-width: 24rem;
+    margin-inline: auto;
   }
   .product-grid section p:not(.kicker) {
     font-size: 0.87rem;

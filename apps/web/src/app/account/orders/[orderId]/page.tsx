@@ -5,10 +5,13 @@ import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permi
 import { getCurrentMembership } from "@/lib/tenant/current-membership";
 import { getPaymentRefundSummary } from "@/lib/payments/refund-service";
 import { RefundForm } from "./refund-form";
+import { formatPrice } from "@/lib/public-menu/format";
+import { staffOrderStatusColumnLabel } from "@/lib/orders/status-labels";
+import type { OrderStatus } from "@gastro-saas/domain";
 
 interface OrderRow {
   id: string;
-  status: string;
+  status: OrderStatus;
   fulfillment_type: string;
   customer_name: string;
   total_cents: number;
@@ -112,10 +115,10 @@ export default async function OrderDetailPage({
       <div className="mx-auto flex max-w-2xl flex-col gap-6 p-8">
         <div className="flex items-center justify-between">
           <h1 className="font-display text-2xl font-semibold text-foreground">
-            Bestellung {order.id}
+            Bestellung von {order.customer_name}
           </h1>
           <Link
-            href="/account"
+            href="/account/orders"
             className="text-sm font-medium text-link-foreground underline hover:text-brand-700"
           >
             Zurück
@@ -131,16 +134,21 @@ export default async function OrderDetailPage({
           </h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-foreground">
             <dt>Status</dt>
-            <dd>{order.status}</dd>
-            <dt>Kunde</dt>
-            <dd>{order.customer_name}</dd>
+            <dd>{staffOrderStatusColumnLabel(order.status)}</dd>
             <dt>Art</dt>
-            <dd>{order.fulfillment_type}</dd>
-            <dt>Gesamtbetrag</dt>
             <dd>
-              {(order.total_cents / 100).toFixed(2)} {order.currency}
+              {order.fulfillment_type === "pickup"
+                ? "Abholung"
+                : order.fulfillment_type === "table"
+                  ? "Am Tisch"
+                  : "Lieferung"}
             </dd>
+            <dt>Gesamtbetrag</dt>
+            <dd>{formatPrice(order.total_cents, order.currency)}</dd>
           </dl>
+          <div className="mt-2 text-xs text-foreground-secondary [overflow-wrap:anywhere]">
+            Bestell-ID: {order.id}
+          </div>
         </section>
 
         <section
@@ -159,55 +167,56 @@ export default async function OrderDetailPage({
             <>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-foreground">
                 <dt>Bezahlter Betrag</dt>
-                <dd>
-                  {(summary.amountCents / 100).toFixed(2)} {summary.currency}
-                </dd>
+                <dd>{formatPrice(summary.amountCents, summary.currency)}</dd>
                 <dt>Bereits rückerstattet/reserviert</dt>
-                <dd>
-                  {(summary.refundedOrReservedCents / 100).toFixed(2)} {summary.currency}
-                </dd>
+                <dd>{formatPrice(summary.refundedOrReservedCents, summary.currency)}</dd>
                 <dt>Noch rückerstattbar</dt>
-                <dd>
-                  {(summary.remainingRefundableCents / 100).toFixed(2)} {summary.currency}
-                </dd>
+                <dd>{formatPrice(summary.remainingRefundableCents, summary.currency)}</dd>
               </dl>
 
               {summary.refunds.length > 0 ? (
-                <table className="w-full text-left text-sm text-foreground">
-                  <caption className="sr-only">Rückerstattungshistorie</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" className="py-1">
-                        Betrag
-                      </th>
-                      <th scope="col" className="py-1">
-                        Grund
-                      </th>
-                      <th scope="col" className="py-1">
-                        Status
-                      </th>
-                      <th scope="col" className="py-1">
-                        Zeitpunkt
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.refunds.map((refund) => (
-                      <tr key={refund.id} className="border-t border-neutral-200">
-                        <td className="py-1">
-                          {(refund.amountCents / 100).toFixed(2)} {refund.currency}
-                        </td>
-                        <td className="py-1">{refund.reason}</td>
-                        <td className="py-1">
-                          {REFUND_STATUS_LABEL[refund.status] ?? refund.status}
-                        </td>
-                        <td className="py-1">
-                          {new Date(refund.createdAt).toLocaleString("de-DE")}
-                        </td>
+                <div
+                  className="data-scroll"
+                  role="region"
+                  aria-label="Rückerstattungshistorie"
+                  tabIndex={0}
+                >
+                  <table className="w-full text-left text-sm text-foreground">
+                    <caption className="sr-only">Rückerstattungshistorie</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" className="py-1">
+                          Betrag
+                        </th>
+                        <th scope="col" className="py-1">
+                          Grund
+                        </th>
+                        <th scope="col" className="py-1">
+                          Status
+                        </th>
+                        <th scope="col" className="py-1">
+                          Zeitpunkt
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {summary.refunds.map((refund) => (
+                        <tr key={refund.id} className="border-t border-neutral-200">
+                          <td className="py-1">
+                            {formatPrice(refund.amountCents, refund.currency)}
+                          </td>
+                          <td className="py-1">{refund.reason}</td>
+                          <td className="py-1">
+                            {REFUND_STATUS_LABEL[refund.status] ?? refund.status}
+                          </td>
+                          <td className="py-1">
+                            {new Date(refund.createdAt).toLocaleString("de-DE")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
                 <p className="text-sm text-foreground">Bisher keine Rückerstattungen.</p>
               )}

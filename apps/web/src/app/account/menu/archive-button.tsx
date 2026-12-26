@@ -27,7 +27,7 @@ export function ArchiveButton({ itemLabel }: { itemLabel: string }) {
   }
 
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-2">
       <button
         type="submit"
         autoFocus

@@ -222,11 +222,13 @@ _Abbildung 10: Die Speisekarte in der Verwaltung. Im Bild ist der Entwurf noch l
 
 ### Bestellungen
 
-![Bestell-Dashboard mit Spalten Neu, Angenommen, In Zubereitung, Fertig und Abgeschlossen, jeweils mit Bestellkarten und dem Link "Details und Erstattung"](img/03-bestellungen.png)
+![Offene Bestellungen mit Statusfilter und den vier Stationen von Neu bis Fertig](img/03-bestellungen.png)
 
-_Abbildung 11: Das Bestell-Dashboard. Die Karten sind Test-Bestellungen. Der Link "Details und Erstattung" steht auf jeder Karte. Die Spalte "Storniert" ist im Bild ausgeblendet._
+_Abbildung 11: Die Ansicht „Offen“ im Demo-Restaurant. Die Ansicht „Verlauf“ enthält abgeschlossene und stornierte Bestellungen._
 
-**Wofür?** Die Live-Übersicht für Küche und Service. Jede Bestellung ist eine Karte. Die Spalten zeigen den Stand: **Neu, Angenommen, In Zubereitung, Fertig, Abgeschlossen, Storniert**. Auf jeder Karte stehen Name, Uhrzeit, Art (Abholung oder Tisch), Betrag und der Zahlungsstand. Ein Link **Details und Erstattung** auf jeder Karte öffnet die Detailseite der Bestellung (siehe [Rückerstattungen](#rückerstattungen)).
+**Wofür?** Küche und Service sehen unter **Offen** die Stationen **Neu**, **Angenommen**, **In Zubereitung** und **Fertig**. Auf kleinen Bildschirmen stehen die Stationen untereinander. Über den Filter **Alle Status** können Sie eine Station auswählen. Beim Wechsel zu **Verlauf** wird der Filter zurückgesetzt.
+
+Die Karten zeigen Tisch oder Abholung, Uhrzeit, Name, Datum und Zahlungsstand. Nur mit Leserecht für Zahlungen sehen Sie den Betrag und den Link **Details und Erstattung**. Für eine [Rückerstattung](#rückerstattungen) brauchen Sie ein zusätzliches Recht. Die Zähler beziehen sich auf die geladenen Bestellungen. Über **Ältere Bestellungen laden** erweitern Sie die Liste.
 
 **So geht's:**
 
@@ -510,7 +512,7 @@ Barrierefreiheit heißt: Die Seiten sollen auch für Menschen nutzbar sein, die 
 Eine Bestellung gilt erst als bezahlt, wenn Stripe die Zahlung bestätigt hat. Warten Sie einen Moment. Bitten Sie den Gast, seinen Bestellstatus zu öffnen. Steht dort noch "Zahlung ausstehend", ist die Zahlung nicht bestätigt. Wenden Sie sich im Zweifel an die Hilfe.
 
 **2. Ein Gast zahlt nicht. Die Bestellung steht auf "Zahlung offen" oder "Nicht bezahlt".**
-Solche Bestellungen bereiten Sie **nicht** zu. Im Dashboard sehen Sie sie in der Spalte "Storniert" mit dem Kennzeichen "Nicht bezahlt" oder "Zahlung offen". (Die Spalte ist in Abbildung 11 ausgeblendet.)
+Solche Bestellungen bereiten Sie **nicht** zu. Im Dashboard finden Sie sie unter **Verlauf** bei **Storniert** mit dem Kennzeichen „Nicht bezahlt“ oder „Zahlung offen“.
 
 **2a. Ein Gast hat bei Stripe abgebrochen. Was tun?**
 Nichts. Der Gast sieht auf seiner Bestellstatus-Seite "Zahlung abgebrochen" und kann mit **Erneut bezahlen** weiterzahlen, solange die Frist von etwa 30 Minuten läuft. Danach muss er neu bestellen. Die nicht bezahlte Bestellung wird automatisch storniert.

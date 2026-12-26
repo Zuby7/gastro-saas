@@ -13,6 +13,7 @@ import {
   STEPS,
 } from "./_landing/content";
 import "./landing.css";
+import { OrderDemo } from "./_landing/order-demo";
 
 export default function Home() {
   return (
@@ -98,26 +99,22 @@ export default function Home() {
 
         <section className="showcase section-space" aria-labelledby="showcase">
           <div className="wrap">
-            <p className="kicker">Restaurant-Dashboard</p>
-            <h2 id="showcase">Was steht als Nächstes an?</h2>
+            <p className="kicker">Restaurant-Dashboard mit Beispieldaten</p>
+            <h2 id="showcase">Bestellungen in der Küche</h2>
             <p>
-              Ihr Team sieht offene Bestellungen, markiert Gerichte als fertig und behält die
-              Abholung im Blick.
+              Vom ersten Bon bis zur Ausgabe sehen Küche und Service, welcher Tisch wartet und was
+              zur Abholung bereitsteht.
             </p>
-            <img
-              src="/landing/showcase-dashboard.webp"
-              width={1280}
-              height={800}
-              alt="Bestellungen nach Status im Restaurant-Dashboard"
-              decoding="async"
-              loading="lazy"
-            />
+            <OrderDemo />
           </div>
         </section>
         <section className="wrap section-space split-row" aria-labelledby="zahlarten">
           <div>
             <h2 id="zahlarten">Direkt am Tisch bezahlen</h2>
-            <p>Die verfügbare Auswahl hängt vom Restaurant und vom Gerät ab.</p>
+            <p>
+              Gäste prüfen die Summe und wählen ihre Zahlungsart. Welche Optionen verfügbar sind,
+              hängt vom Restaurant und vom Gerät ab.
+            </p>
             <ul aria-label="Zahlungsarten">
               {PAYMENT_METHODS.map((method) => (
                 <li key={method}>{method}</li>
@@ -127,20 +124,12 @@ export default function Home() {
               <strong>Pilotphase / Testmodus:</strong> Es wird kein Geld abgebucht.
             </p>
           </div>
-          <div className="mobile-pair">
+          <div className="checkout-preview">
             <img
-              src="/landing/hero-phone-cart.webp"
+              src="/landing/checkout.png"
               width={390}
-              height={844}
-              alt="Warenkorb mit Gerichten vor dem Bezahlen"
-              decoding="async"
-              loading="lazy"
-            />
-            <img
-              src="/landing/hero-phone-status.webp"
-              width={390}
-              height={844}
-              alt="Status der Bestellung nach der Zahlung"
+              height={664}
+              alt="Kasse mit zwei Portionen Bruschetta, Gesamtsumme und Platz für einen Hinweis"
               decoding="async"
               loading="lazy"
             />

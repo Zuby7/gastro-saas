@@ -53,9 +53,8 @@ export function SalesImportClient() {
           1. Datei hochladen
         </h2>
         <p className="text-sm text-foreground-secondary">
-          .xlsx- oder .csv-Datei mit historischen Verkaufsdaten (max. 5 MB, max. 2000 Zeilen). Diese
-          Daten fließen als manuell nachgetragene Verkäufe in die Analytics ein -- wie Ticket #58,
-          nur gebulkt.
+          Verkaufsdaten als Excel- oder CSV-Datei (max. 5 MB und 2.000 Zeilen). Die Auswertung zeigt
+          diese Verkäufe getrennt von Online-Bestellungen.
         </p>
 
         {!showMapping && analyzeState.error ? (
@@ -115,7 +114,12 @@ export function SalesImportClient() {
             </div>
           ) : null}
 
-          <div className="overflow-x-auto">
+          <div
+            className="data-scroll overflow-x-auto"
+            tabIndex={0}
+            role="region"
+            aria-label="Importvorschau"
+          >
             <table className="w-full text-left text-sm text-foreground">
               <caption className="sr-only">
                 Vorschau der ersten Zeilen der hochgeladenen Datei

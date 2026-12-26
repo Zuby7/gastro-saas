@@ -252,6 +252,69 @@ body :where(.bg-brand-600):not(:disabled):hover {
 .workbench h1 {
   font-weight: 650;
 }
+.workbench main > div > :first-child.flex:has(h1),
+.guest main .flex:has(> h1),
+.guest .ticket-edge > .justify-between {
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+.workbench main > div > :first-child.flex:has(h1) > * {
+  max-width: 100%;
+}
+.workbench :where(form, fieldset, form > div, select, input) {
+  min-width: 0;
+  max-width: 100%;
+}
+.workbench :is(form, fieldset) > .flex-col:has(> select, > input) {
+  min-width: 0;
+  max-width: 100%;
+}
+.workbench :is(dt, dd, td),
+.guest :is(dt, dd, th[scope="row"]) {
+  overflow-wrap: anywhere;
+}
+.workbench .data-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.data-scroll:focus-visible {
+  outline: 2px solid var(--link-foreground);
+  outline-offset: 3px;
+}
+.data-scroll :is(th, td) {
+  padding: 0.75rem 0.85rem;
+  min-width: 6.5rem;
+  vertical-align: top;
+}
+.data-scroll th {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+.data-scroll tr:hover td {
+  background: var(--surface-secondary);
+}
+.data-scroll th:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.data-scroll th:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.dish-ranking table {
+  min-width: 76rem;
+}
+.dish-ranking :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  width: 10rem;
+  min-width: 7rem;
+  max-width: 33vw;
+  background: var(--surface);
+  border-right: 1px solid var(--color-neutral-200);
+}
+.dish-ranking th:first-child {
+  background: var(--surface-muted);
+}
 
 .workbench main :is(.rounded-2xl, .rounded-3xl) {
   border-radius: 8px;
@@ -427,6 +490,37 @@ body :where(.bg-brand-600):not(:disabled):hover {
   }
 }
 @media (max-width: 640px) {
+  .workbench main section.p-6 {
+    padding: 1rem;
+  }
+  .workbench main > div > :first-child.flex:has(h1) {
+    align-items: flex-start;
+  }
+  .workbench main > div > :first-child.flex:has(h1) > div.flex {
+    flex-wrap: wrap;
+  }
+  .workbench main dl.grid,
+  .guest main dl.grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+  .workbench main dl.grid dt:not(:first-child),
+  .guest main dl.grid dt:not(:first-child) {
+    margin-top: 0.6rem;
+  }
+  .workbench main dl.grid dt,
+  .guest main dl.grid dt {
+    color: var(--lp-muted);
+    font-size: 0.8125rem;
+  }
+  .workbench main dl.grid dd,
+  .guest main dl.grid dd {
+    font-weight: 550;
+  }
+  .dish-ranking :is(th, td):first-child {
+    width: 7rem;
+    padding-inline: 0.5rem;
+  }
   .workbench main > div.p-8,
   .auth-flow {
     padding: 1.4rem 1.15rem;

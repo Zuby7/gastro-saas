@@ -93,14 +93,14 @@ export default async function MenuPage() {
       <div className="mx-auto flex max-w-3xl flex-col gap-6 p-8">
         <div className="flex items-center justify-between">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-2xl font-semibold text-foreground">Speisekarte</h1>
               <span className="rounded-full border border-warning-500 bg-warning-500/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-warning-600">
                 Entwurf
               </span>
             </div>
             <p className="mt-1 text-sm text-foreground-secondary" role="status">
-              Dies ist der Entwurf -- Kunden sehen nur die zuletzt veröffentlichte Version.
+              Gäste sehen nur die zuletzt veröffentlichte Version.
             </p>
           </div>
           <div className="flex items-center gap-4">

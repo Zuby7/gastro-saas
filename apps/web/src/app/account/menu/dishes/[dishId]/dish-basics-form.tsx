@@ -130,7 +130,7 @@ export function DishBasicsForm({
             </button>
           </form>
 
-          <form action={reviewFormAction} className="flex items-center gap-2">
+          <form action={reviewFormAction} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="dishId" value={dishId} />
             <input type="hidden" name="reviewed" value={(!allergenReviewed).toString()} />
             <button
@@ -141,7 +141,7 @@ export function DishBasicsForm({
               {allergenReviewed ? "Allergen-Prüfung zurücksetzen" : "Als allergengeprüft markieren"}
             </button>
             <span className="text-sm text-foreground-secondary">
-              Nur vom Restaurant angegeben -- keine automatische Rechtsprüfung.
+              Angabe des Restaurants, ohne automatische Rechtsprüfung.
             </span>
           </form>
           {reviewState.error ? (
