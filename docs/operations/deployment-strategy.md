@@ -145,7 +145,7 @@ Open follow-ups: CD pipeline for the Worker, migration-drift check in `/release-
 
 ## Scheduled purge of hashed visitor IPs (issue #164) - manual step on the hosted project
 
-Migration `supabase/migrations/20260906170000_schedule_analytics_attempt_purge.sql` schedules `purge_stale_menu_view_attempts()` and `purge_stale_dish_engagement_attempts()` (35 days) daily at 03:15/03:25 UTC via Supabase pg_cron (free). It is a no-op where pg_cron is unavailable. The hosted project is not migrated automatically. **Order matters:** (a) `wrangler secret put IP_HASH_SECRET` (long random value, via stdin); (b) deploy this Worker build; (c) run the migration SQL in the Supabase SQL Editor and verify with `select jobname, schedule from cron.job;`. Consequence of a missing secret in production: **all** `record_menu_view` / `record_dish_view(s)` / `record_add_to_cart_event` calls are skipped (view and add-to-cart statistics are silently lost; only a `console.warn` is emitted), not just the IP hash.
+Migration `supabase/migrations/20260906170000_schedule_analytics_attempt_purge.sql` schedules `purge_stale_menu_view_attempts()` and `purge_stale_dish_engagement_attempts()` (35 days) daily at 03:15/03:25 UTC via Supabase pg_cron (free). It is a no-op where pg_cron is unavailable. The hosted project is not migrated automatically. **Order matters:** (a) `wrangler secret put IP_HASH_SECRET` (long random value, via stdin); (b) deploy this Worker build; (c) run the migration SQL in the Supabase SQL Editor and verify with `select jobname, schedule from cron.job;`. Steps (a) and (b) are met since 2026-12-26 (secret present on the Worker, live build contains #164), so (c) may run together with the pending migrations. Consequence of a missing secret in production: **all** `record_menu_view` / `record_dish_view(s)` / `record_add_to_cart_event` calls are skipped (view and add-to-cart statistics are silently lost; only a `console.warn` is emitted), not just the IP hash.
 
 Runbook:
 
@@ -190,7 +190,8 @@ One manual order for the hosted project. Run each file as a whole batch in the S
 
 - Skip a file only if its full effect is verified. Files 2, 7, 8 and 9 only replace existing functions, constraints or grants, so an existing object proves nothing: compare the definitions.
 - **Never re-run an earlier file after a later one.** That would restore older definitions, even for files described as idempotent.
-- The checks below return `true` once the file is applied (see also [Migration state of the hosted project](#migration-state-of-the-hosted-project)):
+- Expected result: `true` for the first files, then only `false`. Continue with the first `false`. If a `false` comes before a `true`, stop and clarify first.
+- The checks are markers: they prove a file only if it was run completely, as one batch. They return `true` once the file is applied (see also [Migration state of the hosted project](#migration-state-of-the-hosted-project)):
 
 ```sql
 select
