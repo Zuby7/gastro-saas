@@ -153,7 +153,7 @@ Klicken Sie auf **Veröffentlichen**. Ab jetzt sehen Ihre Gäste die Karte. Was 
 
 ### 6. Zahlungen verbinden (ca. 5 Minuten)
 
-Gehen Sie auf **Zahlungen** und starten Sie die Verbindung mit Stripe. Sie werden durch Fragen zu Ihrem Unternehmen und Ihrem Bankkonto geführt. Ohne diese Verbindung können Gäste nicht bezahlen. Details in [Abschnitt 7](#7-zahlungen).
+Gehen Sie auf **Zahlungen** und klicken Sie auf **Online-Zahlungen aktivieren**. Sie werden zu Stripe weitergeleitet und geben dort Angaben zu Ihrer Person und Ihrem Betrieb, Ihre IBAN und Ihre Zustimmung ein. Halten Sie IBAN und Ausweis bereit. Ein vorhandenes Stripe-Login können Sie verwenden. Restaurantname und Kontaktdaten aus Ihrem Profil werden vorausgefüllt, füllen Sie deshalb zuerst das Profil aus. Ohne diese Verbindung können Gäste nicht bezahlen. Details in [Abschnitt 7](#7-zahlungen).
 
 ### 7. QR-Code drucken (ca. 3 Minuten)
 
@@ -252,18 +252,22 @@ _Abbildung 12: Die Seite Zahlungen im Testmodus._
 
 **Neue Verbindungen:** Sie erhalten ein eigenes vollständiges Stripe-Dashboard. Dort sehen Sie Ihre Zahlungen und Gebühren und bearbeiten Rückbuchungen selbst. Bestehende Express-Verbindungen bleiben unverändert. Im Testmodus verwenden Sie nur Testdaten. Es fließt kein echtes Geld.
 
-**Wofür?** Hier verbinden Sie Ihr Restaurant mit dem Zahlungsdienst Stripe und sehen, ob Zahlungen und Auszahlungen möglich sind.
+**Wofür?** Hier richten Sie Online-Zahlungen mit dem Zahlungsdienst Stripe ein und sehen, wie weit die Einrichtung ist. Solange sie nicht aktiv ist, weist auch die Übersicht darauf hin. Die Abbildung oben zeigt noch eine ältere Darstellung der Seite.
 
 **So geht's:**
 
-1. Den Knopf zum Starten der Verbindung klicken. Ist sie schon eingerichtet, heißt er "Stripe-Onboarding erneut aufrufen".
-2. Bei Stripe Ihre Angaben machen und bestätigen.
-3. Zurück auf der Seite prüfen: Status **Aktiv**, "Zahlungen möglich: Ja", "Auszahlungen möglich: Ja".
+1. Auf **Online-Zahlungen aktivieren** klicken.
+2. Bei Stripe Ihre Angaben, IBAN und Zustimmung eingeben. Die Gebühren für Zahlungen berechnet Stripe direkt Ihrem Restaurant.
+3. Sie kommen automatisch auf die Seite **Zahlungen** zurück. Dort steht der Stand:
+   - **Noch nicht eingerichtet:** Sie haben noch nicht begonnen.
+   - **Angaben fehlen:** Auf **Weiter bei Stripe** klicken.
+   - **Wird von Stripe geprüft:** Sie müssen nichts tun.
+   - **Aktiv:** Gäste können bezahlen. Über den Link öffnen Sie Ihr Stripe-Dashboard.
+   - **Verbindung getrennt:** Mit **Stripe wieder verbinden** wird ein neues Konto für diese Anwendung angelegt. Zahlungen aus dem alten Konto erstatten Sie direkt in Ihrem bisherigen Stripe-Dashboard.
 
 **Worauf achten:**
 
 - Der Hinweis "Test-Modus" oben heißt: Es werden **nur Test-Zahlungen** verarbeitet.
-- Steht dort "Nein", fehlen bei Stripe vermutlich noch Angaben von Ihnen.
 - Die Verbindung richtet der Inhaber ein. Andere Rollen sehen diese Seite nur, wenn sie das Recht dazu haben.
 
 ### Analytics

@@ -118,19 +118,18 @@ describe("PaymentsReturnPage", () => {
     await expect(render()).rejects.toThrow("db down");
   });
 
-  it("renders the confirmation without calling Stripe when no account exists", async () => {
+  const back = "NEXT_REDIRECT:/account/payments?stripe=return";
+
+  it("goes back without calling Stripe when no account exists", async () => {
     setup({ existing: null });
-    const html = await render();
-    expect(html).toContain("Stripe-Onboarding abgeschlossen");
-    expect(html).toContain('href="/account/payments"');
+    await expect(render()).rejects.toThrow(back);
     expect(retrieveAccountMock).not.toHaveBeenCalled();
     expect(adminRpcMock).not.toHaveBeenCalled();
   });
 
-  it("renders without calling Stripe when the row has no stripe_account_id yet (issue #204)", async () => {
+  it("goes back without calling Stripe when the row has no stripe_account_id yet (issue #204)", async () => {
     setup({ existing: { stripe_account_id: null, status: "not_connected" } });
-    const html = await render();
-    expect(html).toContain("Stripe-Onboarding abgeschlossen");
+    await expect(render()).rejects.toThrow(back);
     expect(retrieveAccountMock).not.toHaveBeenCalled();
     expect(adminRpcMock).not.toHaveBeenCalled();
     expect(auditMock).not.toHaveBeenCalled();
@@ -138,9 +137,8 @@ describe("PaymentsReturnPage", () => {
 
   it("re-fetches the account from Stripe and applies the snapshot via the admin RPC, auditing a status change", async () => {
     setup({ existing: { stripe_account_id: "acct_1", status: "pending" } });
-    const html = await render();
+    await expect(render()).rejects.toThrow(back);
 
-    expect(html).toContain("Verbindungsstatus wurde aktualisiert");
     expect(retrieveAccountMock).toHaveBeenCalledWith({ __fakeStripe: true }, "acct_1");
     expect(adminRpcMock).toHaveBeenCalledWith(
       "apply_connect_account_snapshot",
@@ -166,8 +164,15 @@ describe("PaymentsReturnPage", () => {
 
   it("does not write an audit event when the status is unchanged", async () => {
     setup({ existing: { stripe_account_id: "acct_1", status: "enabled" } });
-    await render();
+    await expect(render()).rejects.toThrow(back);
     expect(adminRpcMock).toHaveBeenCalledTimes(1);
     expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it("still goes back to the payments page when Stripe cannot be read", async () => {
+    retrieveAccountMock.mockRejectedValue(new Error("revoked"));
+    setup({ existing: { stripe_account_id: "acct_1", status: "pending" } });
+    await expect(render()).rejects.toThrow(back);
+    expect(adminRpcMock).not.toHaveBeenCalled();
   });
 });

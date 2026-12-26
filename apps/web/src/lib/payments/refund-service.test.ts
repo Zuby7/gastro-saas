@@ -45,6 +45,7 @@ interface FakeRefundRow {
 }
 
 interface State {
+  account: { stripe_account_id: string | null; disconnected_at: string | null };
   payment: FakePayment | null;
   refunds: FakeRefundRow[];
   refundsInsertError: { message: string; hint?: string; code?: string } | null;
@@ -105,6 +106,12 @@ function fakeSupabase() {
         };
       }
 
+      if (table === "payment_accounts") {
+        return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.account }) }) }),
+        };
+      }
+
       throw new Error(`Unexpected table: ${table}`);
     },
   };
@@ -115,6 +122,7 @@ beforeEach(() => {
   updateCalls = [];
   insertedRefund = undefined;
   state = {
+    account: { stripe_account_id: "acct_original", disconnected_at: null },
     payment: {
       id: "payment-1",
       charge_model: "destination",
@@ -182,6 +190,28 @@ describe("issueRefundForOrder", () => {
     expect(options).toEqual({ stripeAccount: "acct_original", idempotencyKey: "refund:refund-1" });
     expect(params).toMatchObject({ payment_intent: "pi_test_abc", amount: 450 });
     expect(recordMenuAdminAuditEventMock).toHaveBeenCalled();
+  });
+
+  it.each([
+    { stripe_account_id: "acct_new", disconnected_at: null },
+    { stripe_account_id: "acct_original", disconnected_at: "2026-12-27T10:00:00Z" },
+  ])("points to the restaurant's Stripe dashboard for a lost account", async (account) => {
+    state.payment!.charge_model = "direct";
+    state.account = account;
+    const { issueRefundForOrder } = await import("./refund-service");
+
+    await expect(
+      issueRefundForOrder(fakeSupabase() as never, {
+        tenantId: "tenant-1",
+        orderId: "order-1",
+        actorUserId: "user-1",
+        amountCents: 450,
+        reason: "Test",
+        requestToken: "11111111-1111-4111-8111-111111111111",
+      }),
+    ).rejects.toThrow("Ihrem eigenen Stripe-Dashboard");
+    expect(insertedRefund).toBeUndefined();
+    expect(stripeRefundsCreateMock).not.toHaveBeenCalled();
   });
 
   it("issues a full refund with reverse_transfer set (destination-charge clawback) and writes an audit entry", async () => {

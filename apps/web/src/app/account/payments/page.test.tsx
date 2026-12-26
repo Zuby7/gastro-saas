@@ -45,6 +45,9 @@ vi.mock("./mollie-card", () => ({
 }));
 
 interface AccountRow {
+  stripe_account_id?: string | null;
+  charge_model?: "destination" | "direct";
+  last_event_at?: string | null;
   status: "pending" | "restricted" | "enabled";
   charges_enabled: boolean;
   payouts_enabled: boolean;
@@ -71,7 +74,14 @@ function setup(options: {
           // tenant scoping must come from the membership, never anything else
           expect(table).toBe("payment_accounts");
           expect([column, value]).toEqual(["tenant_id", "tenant-1"]);
-          return { data: options.account ?? null };
+          return {
+            data: options.account && {
+              stripe_account_id: "acct_1",
+              charge_model: "direct",
+              last_event_at: "2026-12-27T09:00:00Z",
+              ...options.account,
+            },
+          };
         },
       }),
     }),
@@ -89,11 +99,13 @@ function setup(options: {
   });
 }
 
-async function render(mollieFlash?: string): Promise<string> {
+async function render(mollieFlash?: string, stripe?: string): Promise<string> {
   const { default: PaymentsPage } = await import("./page");
   return renderToStaticMarkup(
     await PaymentsPage(
-      mollieFlash ? { searchParams: Promise.resolve({ mollie: mollieFlash }) } : {},
+      mollieFlash || stripe
+        ? { searchParams: Promise.resolve({ mollie: mollieFlash, stripe }) }
+        : {},
     ),
   );
 }
@@ -123,7 +135,7 @@ describe("PaymentsPage", () => {
     setup({ denied: ["payments.read"] });
     const html = await render();
     expect(html).toContain("nicht die erforderliche Berechtigung");
-    expect(html).not.toContain("Stripe-Verbindungsstatus");
+    expect(html).not.toContain("Online-Zahlungen mit Stripe");
   });
 
   it("rethrows non-permission errors from the payments.read gate", async () => {
@@ -131,79 +143,71 @@ describe("PaymentsPage", () => {
     await expect(render()).rejects.toThrow("db down");
   });
 
-  it("shows the not-onboarded state with the start button for an owner", async () => {
+  const open = {
+    status: "restricted" as const,
+    charges_enabled: false,
+    payouts_enabled: false,
+    requirements_summary: "disabled_reason=requirements.past_due, 2 currently_due",
+  };
+
+  it("offers activation with an honest explanation before setup", async () => {
     setup({ account: null });
     const html = await render();
-    expect(html).toContain("Nicht verbunden");
-    expect(html).toContain("noch kein Stripe-Konto verbunden");
-    expect(html).toContain("Verbindung mit Stripe starten");
+    expect(html).toContain("Noch nicht eingerichtet");
+    expect(html).toContain("<button>Online-Zahlungen aktivieren</button>");
+    expect(html).toContain("IBAN");
+    expect(html).toContain("berechnet Stripe direkt Ihrem Restaurant");
+    expect(html).not.toContain("Onboarding");
   });
 
-  it("shows the pending state with the continue label", async () => {
+  it("shows missing details in plain words, never raw Stripe requirements", async () => {
+    setup({ account: open });
+    const html = await render();
+    expect(html).toContain("Angaben fehlen");
+    expect(html).toContain("<button>Weiter bei Stripe</button>");
+    expect(html).not.toContain("currently_due");
+    expect(html).not.toContain("Eingeschränkt");
+  });
+
+  it("shows that Stripe is checking when nothing is due", async () => {
     setup({
       account: {
-        status: "pending",
-        charges_enabled: false,
-        payouts_enabled: false,
-        requirements_summary: null,
+        ...open,
+        requirements_summary: "disabled_reason=requirements.pending_verification",
       },
     });
     const html = await render();
-    expect(html).toContain("Onboarding läuft");
-    expect(html).toContain("Onboarding fortsetzen");
-    expect(html).not.toContain("Offene Anforderungen");
-  });
-
-  it("shows the restricted state with open requirements", async () => {
-    setup({
-      account: {
-        status: "restricted",
-        charges_enabled: true,
-        payouts_enabled: false,
-        requirements_summary: "currently_due: 2",
-      },
-    });
-    const html = await render();
-    expect(html).toContain("Eingeschränkt");
-    expect(html).toContain("Offene Anforderungen");
-    expect(html).toContain("currently_due: 2");
-    expect(html).toContain("Onboarding fortsetzen");
-  });
-
-  it("shows the enabled state with the re-open label", async () => {
-    setup({
-      account: {
-        status: "enabled",
-        charges_enabled: true,
-        payouts_enabled: true,
-        requirements_summary: null,
-      },
-    });
-    const html = await render();
-    expect(html).toContain("Aktiv");
-    expect(html).toContain("Stripe-Onboarding erneut aufrufen");
-  });
-
-  it("shows a disconnected account as disconnected, not active, without an onboarding button", async () => {
-    setup({
-      account: {
-        status: "restricted",
-        charges_enabled: false,
-        payouts_enabled: false,
-        requirements_summary: null,
-        disconnected_at: "2026-12-27T10:00:00Z",
-      },
-    });
-    const html = await render();
-    expect(html).toContain("Getrennt");
-    expect(html).not.toContain("Aktiv<");
+    expect(html).toContain("Wird von Stripe geprüft");
+    expect(html).toContain('href="/account/payments/return"');
     expect(html).not.toContain("<button>");
   });
 
-  it("hides the onboarding button for a member without payments.connect (read-only)", async () => {
+  it("links to the Stripe dashboard instead of a setup button when active", async () => {
+    setup({ account: { ...open, status: "enabled", requirements_summary: null } });
+    const html = await render();
+    expect(html).toContain("Aktiv");
+    expect(html).toContain('href="https://dashboard.stripe.com/"');
+    expect(html).not.toContain("<button>");
+  });
+
+  it("words the return message from the stored state, not from the URL", async () => {
+    setup({ account: open });
+    expect(await render(undefined, "return")).toContain("Es fehlen noch Angaben");
+    const unknown = await render(undefined, "<script>active</script>");
+    expect(unknown).not.toContain("Es fehlen noch Angaben");
+    expect(unknown).not.toContain("script");
+  });
+
+  it("offers to reconnect a disconnected account", async () => {
+    setup({ account: { ...open, disconnected_at: "2026-12-27T10:00:00Z" } });
+    const html = await render();
+    expect(html).toContain("Verbindung getrennt");
+    expect(html).toContain("<button>Stripe wieder verbinden</button>");
+  });
+
+  it("hides the button for a member without payments.connect (read-only)", async () => {
     setup({ denied: ["payments.connect"], account: null });
     const html = await render();
-    expect(html).toContain("Stripe-Verbindungsstatus");
     expect(html).toContain("Nur der Inhaber");
     expect(html).not.toContain("<button>");
   });

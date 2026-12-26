@@ -40,7 +40,7 @@ Every tenant-owned table carries an explicit `tenant_id`. Postgres Row Level Sec
 
 ## Payment flow (summary - full detail in `docs/security/threat-model.md` and rules under `.claude/rules/payments.md`)
 
-Server always recalculates the order total. Stripe is the only component that ever sees card data. Order state changes to "paid" only via a verified, idempotent Stripe webhook - never from a client redirect.
+Restaurants connect their own Stripe account with one click on the payments page: the server creates the account with prefilled restaurant data and hands over to Stripe's hosted form; a disconnected restaurant can reconnect with a new account (#254). Server always recalculates the order total. Stripe is the only component that ever sees card data. Order state changes to "paid" only via a verified, idempotent Stripe webhook - never from a client redirect.
 
 ## Deployment environments
 

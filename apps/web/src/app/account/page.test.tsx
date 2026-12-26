@@ -3,11 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 
 const getUserMock = vi.fn();
 const fromMock = vi.fn();
+const rpcMock = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: async () => ({
     auth: { getUser: getUserMock },
     from: fromMock,
+    rpc: rpcMock,
   }),
 }));
 
@@ -68,4 +70,33 @@ describe("AccountPage", () => {
 
     expect(screen.getByLabelText("Restaurantname")).toHaveValue("");
   });
+
+  it.each([
+    { canConnect: true, account: null, shown: true },
+    { canConnect: true, account: { charges_enabled: false }, shown: true },
+    { canConnect: true, account: { charges_enabled: true }, shown: false },
+    { canConnect: false, account: null, shown: false },
+  ])(
+    "shows the payment setup hint only to owners without active payments: %o",
+    async ({ canConnect, account, shown }) => {
+      getUserMock.mockResolvedValueOnce({
+        data: { user: { id: "user-1", email: "o@example.com", user_metadata: {} } },
+      });
+      rpcMock.mockResolvedValueOnce({ data: canConnect, error: null });
+      fromMock.mockImplementation((table: string) => {
+        if (table === "tenant_memberships") {
+          return membershipQueryChain({
+            data: { tenant_id: "t1", role: "owner", tenants: { name: "Da Mario", slug: "m" } },
+          });
+        }
+        return membershipQueryChain({ data: table === "roles" ? [] : account });
+      });
+
+      const { default: AccountPage } = await import("./page");
+      render(await AccountPage());
+
+      const link = screen.queryByRole("link", { name: "Zahlungen einrichten" });
+      expect(Boolean(link)).toBe(shown);
+    },
+  );
 });
