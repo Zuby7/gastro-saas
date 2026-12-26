@@ -8,6 +8,16 @@ vi.mock("@/lib/payments/webhook-service", () => ({
   handleStripePaymentWebhookEvent: (...args: unknown[]) => paymentMock(...args),
 }));
 const applySnapshotMock = vi.fn();
+const disconnectMock = vi.fn();
+const auditMock = vi.fn();
+const refundMock = vi.fn();
+vi.mock("@/lib/audit/record-order-audit-event", () => ({
+  recordOrderAuditEvent: (...args: unknown[]) => auditMock(...args),
+}));
+vi.mock("@/lib/payments/refund-webhook-service", () => ({
+  STRIPE_REFUND_EVENT_TYPES: new Set(["charge.refunded", "refund.updated", "refund.failed"]),
+  handleStripeRefundEvent: (...args: unknown[]) => refundMock(...args),
+}));
 const updateWebhookEventMock = vi.fn();
 
 vi.mock("@/lib/stripe/client", () => ({
@@ -22,6 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     rpc: (fn: string, args: unknown) => {
       if (fn === "claim_payment_webhook_event") return claimEventMock(args);
       if (fn === "apply_connect_account_snapshot") return applySnapshotMock(args);
+      if (fn === "disconnect_connect_account") return disconnectMock(args);
       throw new Error(`unexpected rpc ${fn}`);
     },
     from: (table: string) => {
@@ -52,6 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   claimEventMock.mockResolvedValue({ data: [{ already_processed: false }], error: null });
   applySnapshotMock.mockResolvedValue({ data: null, error: null });
+  disconnectMock.mockResolvedValue({ data: ["tenant-1"], error: null });
 });
 
 describe("POST /api/webhooks/stripe-connect", () => {
@@ -166,18 +178,71 @@ describe("POST /api/webhooks/stripe-connect", () => {
     constructEventMock.mockReturnValue({
       livemode: false,
       id: "evt_3",
-      type: "account.application.deauthorized",
+      type: "capability.updated",
       account: "acct_1",
       created: 1_700_000_000,
     });
 
     const { POST } = await import("./route");
     const response = await POST(makeRequest("{}"));
-    const json = await response.json();
 
-    expect(json).toEqual({ received: true });
+    expect(await response.json()).toEqual({ received: true });
     expect(applySnapshotMock).not.toHaveBeenCalled();
+    expect(disconnectMock).not.toHaveBeenCalled();
   });
+
+  it("marks exactly the account of event.account as not chargeable on deauthorization", async () => {
+    constructEventMock.mockReturnValue({
+      livemode: false,
+      id: "evt_deauth",
+      type: "account.application.deauthorized",
+      account: "acct_1",
+      created: 1_700_000_000,
+      // The object is the application, not the account.
+      data: { object: { id: "ca_platform", object: "application" } },
+    });
+
+    const { POST } = await import("./route");
+    const response = await POST(makeRequest("{}"));
+
+    expect(response.status).toBe(200);
+    expect(disconnectMock).toHaveBeenCalledExactlyOnceWith({
+      p_stripe_account_id: "acct_1",
+      p_event_at: new Date(1_700_000_000 * 1000).toISOString(),
+    });
+    expect(auditMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tenantId: "tenant-1", action: "payment_account.disconnected" }),
+    );
+  });
+
+  it("leaves a failed deauthorization retryable", async () => {
+    constructEventMock.mockReturnValue({
+      livemode: false,
+      id: "evt_deauth",
+      type: "account.application.deauthorized",
+      account: "acct_1",
+      created: 1_700_000_000,
+    });
+    disconnectMock.mockResolvedValue({ data: null, error: { message: "db" } });
+
+    const { POST } = await import("./route");
+    expect((await POST(makeRequest("{}"))).status).toBe(500);
+    expect(updateWebhookEventMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["charge.refunded", "refund.updated", "refund.failed"])(
+    "routes %s to the refund handler",
+    async (type) => {
+      const event = { livemode: false, id: "evt_r", type, account: "acct_1", created: 1 };
+      constructEventMock.mockReturnValue(event);
+
+      const { POST } = await import("./route");
+      expect((await POST(makeRequest("{}"))).status).toBe(200);
+      expect(refundMock).toHaveBeenCalledWith(expect.anything(), event);
+      expect(paymentMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("claim RPC failure is a hard error (never silently swallowed)", async () => {
     constructEventMock.mockReturnValue({

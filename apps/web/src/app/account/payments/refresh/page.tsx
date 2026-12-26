@@ -41,11 +41,11 @@ export default async function PaymentsRefreshPage() {
 
   const { data: existing } = await supabase
     .from("payment_accounts")
-    .select("stripe_account_id")
+    .select("stripe_account_id, disconnected_at")
     .eq("tenant_id", membership.tenantId)
-    .maybeSingle<{ stripe_account_id: string }>();
+    .maybeSingle<{ stripe_account_id: string; disconnected_at?: string | null }>();
 
-  if (!existing) {
+  if (!existing || existing.disconnected_at) {
     redirect("/account/payments");
   }
 

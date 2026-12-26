@@ -514,6 +514,55 @@ describe("handleStripePaymentWebhookEvent -- payment_intent.payment_failed", () 
   });
 });
 
+describe("handleStripePaymentWebhookEvent -- delayed payment methods", () => {
+  const asyncEvent = (type: string, overrides: Record<string, unknown> = {}) =>
+    ({ ...checkoutSessionCompletedEvent(overrides), type }) as Stripe.Event;
+
+  it("settles a still awaiting order through the verified path on async_payment_succeeded", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_succeeded"),
+    );
+    expect(state.payment!.status).toBe("paid");
+    expect(state.order!.status).toBe("received");
+  });
+
+  it("flags a late async success for a cancelled order for review, with an audit entry", async () => {
+    state.order!.status = "cancelled";
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_succeeded"),
+    );
+    expect(state.payment!.status).toBe("flagged_for_review");
+    expect(recordOrderAuditEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: "payment_after_order_cancelled_flagged" }),
+    );
+  });
+
+  it("flags an async success with a wrong amount instead of marking the order paid", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_succeeded", { amount_total: 1 }),
+    );
+    expect(state.payment!.status).toBe("flagged_for_review");
+    expect(orderStatusEventInserts).toHaveLength(0);
+  });
+
+  it("cancels the awaiting order and fails the payment on async_payment_failed", async () => {
+    const { handleStripePaymentWebhookEvent } = await import("./webhook-service");
+    await handleStripePaymentWebhookEvent(
+      makeAdmin() as never,
+      asyncEvent("checkout.session.async_payment_failed", { payment_status: "unpaid" }),
+    );
+    expect(state.order!.status).toBe("cancelled");
+    expect(state.payment!.status).toBe("failed");
+  });
+});
+
 describe("handleStripePaymentWebhookEvent -- unhandled event types", () => {
   it("is a no-op for event types this handler does not understand", async () => {
     const { handleStripePaymentWebhookEvent } = await import("./webhook-service");

@@ -396,3 +396,23 @@ export async function createMollieRefund(
   }
   return { id: json.id, status: typeof json.status === "string" ? json.status : "unknown" };
 }
+
+export async function listMollieRefunds(
+  accessToken: string,
+  paymentId: string,
+): Promise<Array<{ id: string; status: string }>> {
+  const json = await apiRequest(
+    accessToken,
+    `/payments/${encodeURIComponent(paymentId)}/refunds?limit=250&${testmodeQuery()}`,
+  );
+  const embedded = json._embedded as
+    { refunds?: Array<{ id?: unknown; status?: unknown }> } | undefined;
+  if (!Array.isArray(embedded?.refunds)) {
+    throw new MollieApiError("Mollie refund list was malformed.", 502);
+  }
+  return embedded.refunds.flatMap((refund) =>
+    typeof refund.id === "string" && typeof refund.status === "string"
+      ? [{ id: refund.id, status: refund.status }]
+      : [],
+  );
+}

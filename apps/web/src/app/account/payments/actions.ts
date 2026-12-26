@@ -55,9 +55,16 @@ export async function startStripeOnboardingAction(
 
   const { data: existing } = await supabase
     .from("payment_accounts")
-    .select("stripe_account_id")
+    .select("stripe_account_id, disconnected_at")
     .eq("tenant_id", membership.tenantId)
-    .maybeSingle<{ stripe_account_id: string }>();
+    .maybeSingle<{ stripe_account_id: string; disconnected_at?: string | null }>();
+
+  if (existing?.disconnected_at) {
+    return {
+      error:
+        "Die Verbindung wurde in Ihrem Stripe-Konto getrennt. Bitte wenden Sie sich an den Support.",
+    };
+  }
 
   const stripe = createStripeClient();
   let accountId = existing?.stripe_account_id ?? null;

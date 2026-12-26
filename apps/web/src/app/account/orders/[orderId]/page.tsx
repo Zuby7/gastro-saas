@@ -5,6 +5,7 @@ import { PermissionDeniedError, requireTenantPermission } from "@/lib/auth/permi
 import { getCurrentMembership } from "@/lib/tenant/current-membership";
 import { getPaymentRefundSummary } from "@/lib/payments/refund-service";
 import { RefundForm } from "./refund-form";
+import { RefundStatusRefresh } from "./refund-status-refresh";
 import { formatPrice } from "@/lib/public-menu/format";
 import { staffOrderStatusColumnLabel } from "@/lib/orders/status-labels";
 import type { OrderStatus } from "@gastro-saas/domain";
@@ -207,7 +208,9 @@ export default async function OrderDetailPage({
                           </td>
                           <td className="py-1">{refund.reason}</td>
                           <td className="py-1">
-                            {REFUND_STATUS_LABEL[refund.status] ?? refund.status}
+                            {refund.status === "pending" && refund.stripeRefundId
+                              ? "In Bearbeitung"
+                              : (REFUND_STATUS_LABEL[refund.status] ?? refund.status)}
                           </td>
                           <td className="py-1">
                             {new Date(refund.createdAt).toLocaleString("de-DE")}
@@ -220,6 +223,12 @@ export default async function OrderDetailPage({
               ) : (
                 <p className="text-sm text-foreground">Bisher keine Rückerstattungen.</p>
               )}
+
+              {canRefund &&
+              summary.provider === "mollie" &&
+              summary.refunds.some((r) => r.status === "pending" && r.stripeRefundId) ? (
+                <RefundStatusRefresh orderId={order.id} />
+              ) : null}
 
               {canRefund ? (
                 <RefundForm

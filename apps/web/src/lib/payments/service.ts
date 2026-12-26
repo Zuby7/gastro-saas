@@ -95,6 +95,31 @@ export async function fetchOrderPaymentSnapshot(
   };
 }
 
+/**
+ * Methods that confirm later (bank debits, transfers, vouchers). An order waits
+ * at most 30 minutes, so Checkout must only offer methods that confirm
+ * immediately (ADR-0005). Cards (including Apple Pay and Google Pay), Link and
+ * Klarna stay available. Exclusion instead of an allow list, so a method the
+ * restaurant has not activated can never make session creation fail.
+ */
+export const DELAYED_PAYMENT_METHOD_TYPES: Stripe.Checkout.SessionCreateParams.ExcludedPaymentMethodType[] =
+  [
+    "acss_debit",
+    "au_becs_debit",
+    "bacs_debit",
+    "boleto",
+    "customer_balance",
+    "konbini",
+    "multibanco",
+    "nz_bank_account",
+    "oxxo",
+    "pay_by_bank",
+    "payto",
+    "sepa_debit",
+    "sofort",
+    "us_bank_account",
+  ];
+
 /** Stripe's hard limit for `product_data.description` is 500 characters. */
 const MAX_PRODUCT_DESCRIPTION_LENGTH = 400;
 /** Stripe caps `product_data.name` at 250 characters; leave room for the prefix. */
@@ -185,6 +210,7 @@ export async function createCheckoutSessionForOrder(
 
   const sessionParams: Stripe.Checkout.SessionCreateParams = {
     mode: "payment",
+    excluded_payment_method_types: DELAYED_PAYMENT_METHOD_TYPES,
     line_items: [
       {
         quantity: 1,

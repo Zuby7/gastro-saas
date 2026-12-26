@@ -1,9 +1,34 @@
 import { NextResponse, type NextRequest } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { recordOrderAuditEvent } from "@/lib/audit/record-order-audit-event";
 import { handleStripePaymentWebhookEvent } from "@/lib/payments/webhook-service";
+import {
+  STRIPE_REFUND_EVENT_TYPES,
+  handleStripeRefundEvent,
+} from "@/lib/payments/refund-webhook-service";
 import { createStripeClient } from "./client";
 import { summarizeAccount } from "./connect";
+
+/** The restaurant removed the platform from its Stripe account (ADR-0005). */
+async function disconnectAccount(admin: SupabaseClient, event: Stripe.Event): Promise<void> {
+  const { data, error } = await admin.rpc("disconnect_connect_account", {
+    p_stripe_account_id: event.account as string,
+    p_event_at: new Date(event.created * 1000).toISOString(),
+  });
+  if (error) throw error;
+
+  for (const tenantId of (data ?? []) as string[]) {
+    await recordOrderAuditEvent(admin, {
+      tenantId,
+      action: "payment_account.disconnected",
+      targetType: "payment_account",
+      targetId: tenantId,
+      metadata: { stripeEventId: event.id },
+    });
+  }
+}
 
 /** Separate secrets, identical verification, retry and deduplication semantics. */
 export async function receiveStripeWebhook(
@@ -61,6 +86,11 @@ export async function receiveStripeWebhook(
         p_requirements_summary: snapshot.requirementsSummary,
       });
       if (applyError) throw applyError;
+    } else if (source === "connect" && event.type === "account.application.deauthorized") {
+      // `event.data.object` is the application, so the account is event.account.
+      await disconnectAccount(admin, event);
+    } else if (STRIPE_REFUND_EVENT_TYPES.has(event.type)) {
+      await handleStripeRefundEvent(admin, event);
     } else {
       await handleStripePaymentWebhookEvent(admin, event);
     }

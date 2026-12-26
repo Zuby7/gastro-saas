@@ -61,7 +61,10 @@ function lookupError(table: string, error: { message?: string }): Error {
   );
 }
 
-async function fetchOrder(admin: SupabaseClient, orderId: string): Promise<OrderRecord | null> {
+export async function fetchOrder(
+  admin: SupabaseClient,
+  orderId: string,
+): Promise<OrderRecord | null> {
   const { data, error } = await admin
     .from("orders")
     .select("id, tenant_id, status, total_cents, currency")
@@ -140,7 +143,7 @@ async function fetchPaymentByCheckoutSessionId(
   return mapPaymentRow(data);
 }
 
-async function fetchPaymentByPaymentIntentId(
+export async function fetchPaymentByPaymentIntentId(
   admin: SupabaseClient,
   stripePaymentIntentId: string,
 ): Promise<PaymentRecord | null> {
@@ -538,9 +541,9 @@ async function handleCheckoutSessionCompleted(
   }
 
   if (session.payment_status !== "paid") {
-    // Async payment method still pending confirmation -- a later
-    // checkout.session.async_payment_succeeded/failed event (out of this
-    // ticket's explicit event set) would resolve it; nothing to do yet.
+    // Not paid (yet). Delayed methods are excluded at session creation; should
+    // one still occur, checkout.session.async_payment_succeeded/failed below
+    // resolve it.
     return;
   }
 
@@ -579,15 +582,20 @@ async function handleCheckoutSessionCompleted(
   });
 }
 
-async function handleCheckoutSessionExpired(
+/**
+ * `checkout.session.expired` and `checkout.session.async_payment_failed`: the
+ * session will never be paid.
+ */
+async function handleCheckoutSessionNotPaid(
   admin: SupabaseClient,
   event: Stripe.Event,
+  reason: PaymentFailureReason,
 ): Promise<void> {
   const session = event.data.object as Stripe.Checkout.Session;
 
   const payment = await fetchPaymentByCheckoutSessionId(admin, session.id);
   if (!payment) {
-    console.error("[payments-webhook] no payments row found for expired session", session.id);
+    console.error("[payments-webhook] no payments row found for unpaid session", session.id);
     return;
   }
 
@@ -624,7 +632,7 @@ async function handleCheckoutSessionExpired(
     order,
     payment,
     stripeEventId: event.id,
-    reason: "checkout_session_expired",
+    reason,
   });
 }
 
@@ -686,8 +694,17 @@ export async function handleStripePaymentWebhookEvent(
     case "checkout.session.completed":
       await handleCheckoutSessionCompleted(admin, event);
       return;
+    case "checkout.session.async_payment_succeeded":
+      // Same verified path: it settles only a still-awaiting order whose
+      // identity and amount match, and flags a payment for a cancelled order
+      // (with an audit entry) for manual review.
+      await handleCheckoutSessionCompleted(admin, event);
+      return;
     case "checkout.session.expired":
-      await handleCheckoutSessionExpired(admin, event);
+      await handleCheckoutSessionNotPaid(admin, event, "checkout_session_expired");
+      return;
+    case "checkout.session.async_payment_failed":
+      await handleCheckoutSessionNotPaid(admin, event, "payment_failed");
       return;
     case "payment_intent.payment_failed":
       await handlePaymentIntentPaymentFailed(admin, event);

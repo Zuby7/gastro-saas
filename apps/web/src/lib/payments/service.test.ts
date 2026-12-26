@@ -194,6 +194,22 @@ describe("createCheckoutSessionForOrder line item label", () => {
     expect(params.line_items[0]!.price_data.product_data.name).not.toContain("order-1");
   });
 
+  it("offers no delayed payment method and leaves card, wallets, Link and Klarna available", async () => {
+    const { createCheckoutSessionForOrder } = await import("./service");
+    await createCheckoutSessionForOrder(input);
+
+    const [params] = createCheckoutSessionMock.mock.calls[0] as [
+      { excluded_payment_method_types: string[]; payment_method_types?: string[] },
+    ];
+    expect(params.excluded_payment_method_types).toEqual(
+      expect.arrayContaining(["sepa_debit", "sofort", "customer_balance", "multibanco"]),
+    );
+    for (const method of ["card", "link", "klarna"]) {
+      expect(params.excluded_payment_method_types).not.toContain(method);
+    }
+    expect(params.payment_method_types).toBeUndefined();
+  });
+
   it("caps a very long tenant name so the Stripe product name stays within 250 characters", async () => {
     state.tenantName = "R".repeat(400);
     const { createCheckoutSessionForOrder } = await import("./service");

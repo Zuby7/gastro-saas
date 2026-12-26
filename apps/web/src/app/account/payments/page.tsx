@@ -26,6 +26,7 @@ interface PaymentAccountRow {
   charges_enabled: boolean;
   payouts_enabled: boolean;
   requirements_summary: string | null;
+  disconnected_at?: string | null;
 }
 
 const STATUS_LABEL: Record<PaymentAccountRow["status"], string> = {
@@ -94,7 +95,7 @@ export default async function PaymentsPage({
   const [{ data: account }, canConnect, { data: mollieRows }] = await Promise.all([
     supabase
       .from("payment_accounts")
-      .select("status, charges_enabled, payouts_enabled, requirements_summary")
+      .select("status, charges_enabled, payouts_enabled, requirements_summary, disconnected_at")
       .eq("tenant_id", membership.tenantId)
       .maybeSingle<PaymentAccountRow>(),
     canConnectPromise,
@@ -136,7 +137,11 @@ export default async function PaymentsPage({
 
           <p className="text-sm text-foreground">
             <span className="font-medium">Status: </span>
-            {account ? STATUS_LABEL[account.status] : "Nicht verbunden"}
+            {!account
+              ? "Nicht verbunden"
+              : account.disconnected_at
+                ? "Getrennt"
+                : STATUS_LABEL[account.status]}
           </p>
 
           {account ? (
@@ -156,7 +161,12 @@ export default async function PaymentsPage({
             <p className="text-sm text-foreground">Es wurde noch kein Stripe-Konto verbunden.</p>
           )}
 
-          {canConnect ? (
+          {account?.disconnected_at ? (
+            <p className="text-sm text-foreground">
+              Die Verbindung wurde in Ihrem Stripe-Konto getrennt. Online-Zahlungen mit Stripe sind
+              deshalb nicht möglich. Bitte wenden Sie sich an den Support, um sie neu einzurichten.
+            </p>
+          ) : canConnect ? (
             <OnboardingButton
               label={
                 !account

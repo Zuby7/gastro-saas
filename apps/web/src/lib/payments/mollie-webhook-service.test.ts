@@ -16,6 +16,10 @@ vi.mock("@/lib/mollie/tokens", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/mollie/tokens")>();
   return { ...actual, getMollieAccessForTenant: (...args: unknown[]) => getAccessMock(...args) };
 });
+const syncRefundsMock = vi.fn();
+vi.mock("./mollie-refund-sync", () => ({
+  syncMollieRefunds: (...args: unknown[]) => syncRefundsMock(...args),
+}));
 vi.mock("@/lib/audit/record-order-audit-event", () => ({
   recordOrderAuditEvent: (...args: unknown[]) => auditMock(...args),
 }));
@@ -137,6 +141,7 @@ beforeEach(() => {
   getAccessMock.mockReset().mockResolvedValue({ accessToken: "tok", profileId: "pfl_1" });
   auditMock.mockReset();
   emailMock.mockReset();
+  syncRefundsMock.mockReset();
   vi.unstubAllEnvs();
 });
 
@@ -168,6 +173,26 @@ describe("handleMolliePaymentWebhook", () => {
     await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
     expect(rpcCalls).toHaveLength(0);
     expect(getMolliePaymentMock).not.toHaveBeenCalled();
+  });
+
+  it("settles open refunds when Mollie calls again for an already paid payment", async () => {
+    state.payment!.status = "paid";
+    await handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123");
+
+    expect(syncRefundsMock).toHaveBeenCalledWith(expect.anything(), {
+      tenantId: "tenant-1",
+      orderId: "order-1",
+      paymentId: "pay-1",
+      molliePaymentId: "tr_abc123",
+    });
+    expect(rpcCalls.filter((call) => call.fn === "mark_order_received_and_paid")).toHaveLength(0);
+    expect(paymentUpdates).toHaveLength(0);
+  });
+
+  it("lets a failed refund lookup surface so Mollie retries", async () => {
+    state.payment!.status = "paid";
+    syncRefundsMock.mockRejectedValueOnce(new Error("mollie down"));
+    await expect(handleMolliePaymentWebhook(fakeAdmin(), "tr_abc123")).rejects.toThrow();
   });
 
   it("is idempotent when the order already moved on (race): no second paid transition", async () => {

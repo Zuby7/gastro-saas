@@ -49,6 +49,7 @@ interface AccountRow {
   charges_enabled: boolean;
   payouts_enabled: boolean;
   requirements_summary: string | null;
+  disconnected_at?: string | null;
 }
 
 function setup(options: {
@@ -181,6 +182,22 @@ describe("PaymentsPage", () => {
     const html = await render();
     expect(html).toContain("Aktiv");
     expect(html).toContain("Stripe-Onboarding erneut aufrufen");
+  });
+
+  it("shows a disconnected account as disconnected, not active, without an onboarding button", async () => {
+    setup({
+      account: {
+        status: "restricted",
+        charges_enabled: false,
+        payouts_enabled: false,
+        requirements_summary: null,
+        disconnected_at: "2026-12-27T10:00:00Z",
+      },
+    });
+    const html = await render();
+    expect(html).toContain("Getrennt");
+    expect(html).not.toContain("Aktiv<");
+    expect(html).not.toContain("<button>");
   });
 
   it("hides the onboarding button for a member without payments.connect (read-only)", async () => {

@@ -10,6 +10,7 @@ import {
   markOrderReceived,
   type PaymentRecord,
 } from "./webhook-service";
+import { syncMollieRefunds } from "./mollie-refund-sync";
 
 /**
  * Mollie payment webhook processing (issue #195, ADR-0004) -- the Mollie
@@ -29,6 +30,8 @@ import {
  * connected profile, the method is PayPal, and a live payment is only accepted
  * when live mode is explicitly allowed. Any mismatch leaves the order unpaid and
  * flags the payment for manual review.
+ *
+ * Refunds: a `paid` payment only settles its open refunds (`mollie-refund-sync`).
  *
  * Idempotency: only a `pending` payment of an `awaiting_payment` order can
  * transition, through the same atomic RPC as Stripe
@@ -145,8 +148,19 @@ export async function handleMolliePaymentWebhook(
     return;
   }
 
+  if (payment.status === "paid") {
+    // Mollie calls this webhook again when a refund of the payment changes.
+    await syncMollieRefunds(admin, {
+      tenantId: payment.tenantId,
+      orderId: payment.orderId,
+      paymentId: payment.id,
+      molliePaymentId,
+    });
+    return;
+  }
+
   if (payment.status !== "pending") {
-    // Already processed (paid/failed/cancelled/flagged): replay is a no-op.
+    // Already processed (failed/cancelled/flagged): replay is a no-op.
     return;
   }
 

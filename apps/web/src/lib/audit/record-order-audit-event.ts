@@ -27,7 +27,7 @@ export async function recordOrderAuditEvent(
   input: {
     tenantId: string;
     action: string;
-    targetType: "order";
+    targetType: "order" | "payment_account";
     targetId: string;
     metadata?: Record<string, unknown>;
   },

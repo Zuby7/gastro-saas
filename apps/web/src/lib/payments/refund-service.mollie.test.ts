@@ -100,14 +100,24 @@ beforeEach(() => {
 });
 
 describe("issueRefundForOrder with a Mollie (PayPal) payment", () => {
-  it("reserves queued refunds for reconciliation instead of reporting success", async () => {
-    createMollieRefundMock.mockResolvedValueOnce({ id: "re_queued", status: "queued" });
-    await expect(issueRefundForOrder(fakeSupabase(), input)).rejects.toThrow(/nicht bestätigt/);
-    expect(finalizeMock).toHaveBeenCalledWith(
-      "finalize_refund",
-      expect.objectContaining({ p_status: "unconfirmed" }),
-    );
-  });
+  it.each(["queued", "pending", "processing"])(
+    "keeps a %s refund open with its provider id instead of reporting success",
+    async (status) => {
+      createMollieRefundMock.mockResolvedValueOnce({ id: "re_open", status });
+      await expect(issueRefundForOrder(fakeSupabase(), input)).resolves.toMatchObject({
+        status: "pending",
+      });
+      expect(finalizeMock).toHaveBeenCalledWith("apply_refund_status", {
+        p_refund_id: "refund-1",
+        p_status: "pending",
+        p_provider_refund_id: "re_open",
+      });
+      expect(auditMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: "payment.refund_pending" }),
+      );
+    },
+  );
 
   it("refunds through the Mollie API with the reserved row id as idempotency key and finalizes succeeded", async () => {
     const result = await issueRefundForOrder(fakeSupabase(), input);
@@ -116,6 +126,7 @@ describe("issueRefundForOrder with a Mollie (PayPal) payment", () => {
       refundId: "refund-1",
       stripeRefundId: "re_mollie1",
       amountCents: 500,
+      status: "succeeded",
     });
     expect(createMollieRefundMock).toHaveBeenCalledWith("tok", "tr_abc", {
       amountCents: 500,
@@ -128,10 +139,10 @@ describe("issueRefundForOrder with a Mollie (PayPal) payment", () => {
       status: "pending",
       tenant_id: "tenant-1",
     });
-    expect(finalizeMock).toHaveBeenCalledWith("finalize_refund", {
+    expect(finalizeMock).toHaveBeenCalledWith("apply_refund_status", {
       p_refund_id: "refund-1",
       p_status: "succeeded",
-      p_stripe_refund_id: "re_mollie1",
+      p_provider_refund_id: "re_mollie1",
     });
     expect(auditMock).toHaveBeenCalledWith(
       expect.anything(),
@@ -185,11 +196,11 @@ describe("issueRefundForOrder with a Mollie (PayPal) payment", () => {
       createMollieRefundMock.mockResolvedValue({ id: "re_x", status });
       await expect(issueRefundForOrder(fakeSupabase(), input)).rejects.toThrow();
       expect(finalizeMock).toHaveBeenCalledWith(
-        "finalize_refund",
+        "apply_refund_status",
         expect.objectContaining({ p_status: "failed" }),
       );
       expect(finalizeMock).not.toHaveBeenCalledWith(
-        "finalize_refund",
+        expect.anything(),
         expect.objectContaining({ p_status: "succeeded" }),
       );
     },
@@ -204,7 +215,7 @@ describe("issueRefundForOrder with a Mollie (PayPal) payment", () => {
       mollie_payment_id: null,
       stripe_payment_intent_id: "pi_1",
     };
-    stripeRefundsCreateMock.mockResolvedValue({ id: "re_stripe" });
+    stripeRefundsCreateMock.mockResolvedValue({ id: "re_stripe", status: "succeeded" });
     await issueRefundForOrder(fakeSupabase(), input);
     expect(stripeRefundsCreateMock).toHaveBeenCalledOnce();
     expect(createMollieRefundMock).not.toHaveBeenCalled();
