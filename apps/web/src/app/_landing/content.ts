@@ -32,7 +32,7 @@ export const FEATURES = [
   },
 ] as const;
 
-export const PAYMENT_METHODS = ["Karte", "Apple Pay", "Klarna", "Link", "Bank"] as const;
+export const PAYMENT_METHODS = ["Karte", "Apple Pay", "Klarna", "Link"] as const;
 
 export const STEPS = [
   {
@@ -60,7 +60,7 @@ export const FAQS = [
   {
     question: "Wie bezahlen Gäste?",
     answer:
-      "Online über Stripe, zum Beispiel mit Karte, Apple Pay, Klarna, Link oder per Bank. Welche Methoden angezeigt werden, hängt vom Gerät und vom Land ab.",
+      "Online über Stripe, zum Beispiel mit Karte, Apple Pay, Klarna oder Link. Welche Methoden angezeigt werden, hängt vom Gerät und vom Land ab.",
   },
   {
     question: "Ist das schon im Live-Betrieb?",

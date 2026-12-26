@@ -66,7 +66,7 @@ describe("Home (Startseite / marketing landing page)", () => {
     const list = screen.getByRole("list", { name: "Zahlungsarten" });
     const chips = Array.from(list.querySelectorAll("li")).map((li) => li.textContent);
     expect(chips).toEqual([...PAYMENT_METHODS]);
-    expect(chips).toEqual(["Karte", "Apple Pay", "Klarna", "Link", "Bank"]);
+    expect(chips).toEqual(["Karte", "Apple Pay", "Klarna", "Link"]);
     expect(container.textContent).not.toMatch(/paypal/i);
   });
 
