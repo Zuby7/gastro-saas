@@ -180,13 +180,36 @@ Summary of what `main` contains versus what is known to be applied on the hosted
 1. `20261121090000_db_hardening_audit_2026_11.sql` (#205). For the order relative to the deploy see "Payment release order" below. Run the whole file as one batch and run the anon-privilege verification query.
 2. pg_cron schedule from `20260906170000_schedule_analytics_attempt_purge.sql` (#164, issue still open with `status:blocked-on-external`). Treated as **still pending**, not verified: check `select jobname, schedule from cron.job;`. Prerequisite order: `IP_HASH_SECRET` Worker secret, deploy, then the SQL.
 3. Any migration between `20260820090000` and the latest that is missing on the hosted project: check the objects each file in `supabase/migrations` creates or changes (see [Migration state of the hosted project](#migration-state-of-the-hosted-project)).
-4. `20261122090000_rate_limit_cart_scope.sql` (#210). Order against the app deploy does not matter: until it is applied the new-cart limit fails open (logged) and carts keep working.
+4. `20261122090000_rate_limit_cart_scope.sql` (#210). For the order see "Payment release order" below. Until it is applied the new-cart limit fails open (logged) and carts keep working.
 
 **Still open operationally:** CD pipeline for the Worker, Sentry (#89), migration-drift check in `/release-check`, Accounts v2 evaluation, `CLOUDFLARE_API_TOKEN` rotation, static CSP still contains `unsafe-inline` (nonce follow-up, see [code-health.md](../development/code-health.md)).
 
 ## Payment release order (issues #238 and #195)
 
-One manual order for the hosted project. Run each file as a whole batch in the SQL Editor (skipping those whose objects already exist, see [Migration state of the hosted project](#migration-state-of-the-hosted-project)).
+One manual order for the hosted project. Run each file as a whole batch in the SQL Editor, in exactly this order.
+
+- Skip a file only if its full effect is verified. Files 2, 7, 8 and 9 only replace existing functions, constraints or grants, so an existing object proves nothing: compare the definitions.
+- **Never re-run an earlier file after a later one.** That would restore older definitions, even for files described as idempotent.
+- The checks below return `true` once the file is applied (see also [Migration state of the hosted project](#migration-state-of-the-hosted-project)):
+
+```sql
+select
+  to_regprocedure('public.record_audit_event(uuid,text,text,text,jsonb)') is not null as file_1,
+  exists (select 1 from pg_constraint where conname = 'auth_rate_limit_attempts_scope_check'
+          and pg_get_constraintdef(oid) like '%cart%') as file_2,
+  exists (select 1 from information_schema.columns where table_schema = 'public'
+          and table_name = 'payments' and column_name = 'charge_model') as file_3,
+  to_regclass('public.tenant_mollie_accounts') is not null as file_4,
+  to_regprocedure('public.apply_refund_status(uuid,text,text)') is not null as file_5,
+  to_regprocedure('public.reset_disconnected_connect_account(uuid)') is not null as file_6,
+  exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace
+          and proname = 'validate_order_status_event' and prosrc ilike '%for no key update%') as file_7,
+  exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace
+          and proname = 'get_tenant_order_payment_statuses' and prosrc like '%review_refunded%') as file_8,
+  exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace
+          and proname = 'reset_disconnected_connect_account' and prosrc like '%charge_model%')
+    and not has_table_privilege('authenticated', 'public.payment_accounts', 'select') as file_9;
+```
 
 1. `20261121090000_db_hardening_audit_2026_11.sql`
 2. `20261122090000_rate_limit_cart_scope.sql`
