@@ -182,7 +182,8 @@ One manual order for the hosted project. Run each file as a whole batch in the S
 4. `20261226100000_mollie_connect_paypal.sql`
 5. `20261227090000_refund_lifecycle.sql`
 6. `20261228090000_stripe_reconnect.sql` (#254)
-7. Deploy the application.
-8. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
+7. `20261228100000_order_transition_lock.sql` (#246; works with the previously deployed code and with the new code)
+8. Deploy the application.
+9. Subscribe the Stripe endpoints to the events listed in [runbook-stripe-test-mode.md](runbook-stripe-test-mode.md) (test mode).
 
 The previously deployed code runs on the new schema. The new code does **not** run on the old schema, so never deploy before the migrations.

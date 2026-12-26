@@ -241,19 +241,47 @@ function tenantIdentityIsConsistent(params: {
   return true;
 }
 
+/**
+ * Flags that report money the provider confirmed for an order that no longer
+ * awaits it. Such a payment may already have been closed as unpaid (`failed`
+ * after a declined first card, `cancelled` after an expiry), and must still be
+ * reviewed.
+ */
+const CONFIRMED_MONEY_FLAGS = [
+  "payment_after_order_cancelled_flagged",
+  "payment_for_settled_order_flagged",
+] as const;
+
+/**
+ * Moves a payment to `flagged_for_review`. The status filter is part of the
+ * UPDATE, so a `paid` payment stays paid (and refundable) whatever is
+ * redelivered or happens concurrently. The audit event is written only when the
+ * row actually changed.
+ *
+ * The payment intent id, when known, is stored on the flagged row so that a
+ * later refund in the Stripe Dashboard can be matched (#252). An id already on
+ * the row is never overwritten.
+ */
 export async function flagPaymentForReview(
   admin: SupabaseClient,
   payment: PaymentRecord,
   action:
     | "payment_amount_mismatch_flagged"
     | "payment_webhook_tenant_mismatch_flagged"
-    | "payment_after_order_cancelled_flagged",
+    | (typeof CONFIRMED_MONEY_FLAGS)[number],
   metadata: Record<string, unknown>,
+  stripePaymentIntentId: string | null = null,
 ): Promise<void> {
-  const { error: flagError } = await admin
+  const movable = (CONFIRMED_MONEY_FLAGS as readonly string[]).includes(action)
+    ? ["pending", "failed", "cancelled"]
+    : ["pending"];
+
+  const { data: flagged, error: flagError } = await admin
     .from("payments")
     .update({ status: "flagged_for_review" })
-    .eq("id", payment.id);
+    .eq("id", payment.id)
+    .in("status", movable)
+    .select("id");
 
   // If the flag itself could not be written, the event must stay
   // reclaimable: acknowledging it would lose the only trace that this
@@ -264,13 +292,66 @@ export async function flagPaymentForReview(
     );
   }
 
-  await recordOrderAuditEvent(admin, {
-    tenantId: payment.tenantId,
-    action,
-    targetType: "order",
-    targetId: payment.orderId,
-    metadata,
-  });
+  if (flagged?.length) {
+    await recordOrderAuditEvent(admin, {
+      tenantId: payment.tenantId,
+      action,
+      targetType: "order",
+      targetId: payment.orderId,
+      metadata,
+    });
+  }
+
+  // A second statement so that a redelivery can still fill in the id after this
+  // write failed, although the status does not change any more.
+  if (stripePaymentIntentId && !payment.stripePaymentIntentId) {
+    const { error: intentError } = await admin
+      .from("payments")
+      .update({ stripe_payment_intent_id: stripePaymentIntentId })
+      .eq("id", payment.id)
+      .eq("status", "flagged_for_review")
+      .is("stripe_payment_intent_id", null);
+
+    if (intentError) {
+      throw new Error(
+        `[payments-webhook] failed to store the payment intent of payment ${payment.id}: ${intentError.message}`,
+      );
+    }
+  }
+}
+
+/**
+ * The provider confirms a payment for an order that is no longer
+ * `awaiting_payment`. Unless this very payment is the one that settled it
+ * (`paid`, a harmless redelivery), the money must not disappear silently:
+ * the order was cancelled meanwhile, or another payment already paid it.
+ */
+export async function flagConfirmedPaymentForSettledOrder(
+  admin: SupabaseClient,
+  params: {
+    order: OrderRecord;
+    payment: PaymentRecord;
+    stripePaymentIntentId: string | null;
+    auditMetadata: Record<string, unknown>;
+  },
+): Promise<void> {
+  const { order, payment } = params;
+  if (payment.status === "paid") return;
+
+  console.error(
+    "[payments-webhook] confirmed payment for an order that no longer awaits it",
+    order.id,
+    order.status,
+  );
+  await flagPaymentForReview(
+    admin,
+    payment,
+    order.status === "cancelled"
+      ? "payment_after_order_cancelled_flagged"
+      : "payment_for_settled_order_flagged",
+    { ...params.auditMetadata, orderStatus: order.status },
+    params.stripePaymentIntentId,
+  );
 }
 
 export async function markOrderReceived(
@@ -307,16 +388,31 @@ export async function markOrderReceived(
     );
   }
 
+  const auditMetadata = params.auditMetadata ?? {
+    stripeEventId,
+    stripeCheckoutSessionId: payment.stripeCheckoutSessionId,
+  };
+
   if (!applied) {
-    // The state-machine/from-status guard (validate_order_status_event(),
-    // ticket #21) is the actual authoritative enforcement point -- the RPC
-    // caught its rejection (e.g. a race where the order moved on between our
-    // read and this call) and returned false rather than throwing: log and
-    // acknowledge without marking the payment paid.
-    console.error(
-      "[payments-webhook] mark_order_received_and_paid declined (order status already moved on) for order",
-      order.id,
-    );
+    // The order moved on between our read and this call (timeout sweep,
+    // failure event, a concurrent delivery). validate_order_status_event() is
+    // the authoritative guard; re-read to see what happened (#246).
+    const current = await fetchOrder(admin, order.id);
+    if (!current || current.tenantId !== order.tenantId) {
+      throw new Error(`[payments-webhook] order ${order.id} disappeared while confirming payment`);
+    }
+    if (current.status === "awaiting_payment") {
+      // Declined without a visible reason: keep the event for a retry.
+      throw new Error(`[payments-webhook] payment confirmation of order ${order.id} was declined`);
+    }
+    // `payment` was read before the race. The status filter of the flag update
+    // is what keeps a payment settled by a concurrent delivery untouched.
+    await flagConfirmedPaymentForSettledOrder(admin, {
+      order: current,
+      payment,
+      stripePaymentIntentId,
+      auditMetadata,
+    });
     return;
   }
 
@@ -325,10 +421,7 @@ export async function markOrderReceived(
     action: "payment_confirmed",
     targetType: "order",
     targetId: order.id,
-    metadata: params.auditMetadata ?? {
-      stripeEventId,
-      stripeCheckoutSessionId: payment.stripeCheckoutSessionId,
-    },
+    metadata: auditMetadata,
   });
 
   // Ticket #40: fire the order-confirmation email only AFTER the order's
@@ -357,7 +450,7 @@ type PaymentFailureReason = "payment_failed" | "checkout_session_expired";
 
 /**
  * Closes a still-`pending` payment of a cancelled order and writes the audit
- * event. The `status = 'pending'` filter means a `paid` or
+ * event if a row changed. The `status = 'pending'` filter means a `paid` or
  * `flagged_for_review` payment is never overwritten, whatever this handler
  * read earlier. Throws on a failed write so the event stays reclaimable.
  */
@@ -374,17 +467,20 @@ export async function closePendingPayment(
 ): Promise<void> {
   const { order, payment, stripeEventId, reason } = params;
 
-  const { error } = await admin
+  const { data: closed, error } = await admin
     .from("payments")
     .update({ status: reason === "checkout_session_expired" ? "cancelled" : "failed" })
     .eq("id", payment.id)
-    .eq("status", "pending");
+    .eq("status", "pending")
+    .select("id");
 
   if (error) {
     throw new Error(
       `[payments-webhook] failed to close payment ${payment.id} of cancelled order ${order.id}: ${error.message}`,
     );
   }
+
+  if (!closed?.length) return;
 
   await recordOrderAuditEvent(admin, {
     tenantId: order.tenantId,
@@ -401,8 +497,9 @@ export async function closePendingPayment(
  *
  * - Cancellation insert failed: the order is still `awaiting_payment` (or has
  *   moved on by itself), so the retry re-reads it and decides again.
- * - Payment update failed: the order is already `cancelled`, so
- *   `handleFailureForSettledOrder` closes the leftover `pending` payment.
+ * - Payment update failed: the order is already `cancelled`, so the redelivery
+ *   only closes the leftover `pending` payment (`handlePaymentFailure` for
+ *   Stripe, `handleMolliePaymentWebhook` for Mollie).
  *
  * The order is deliberately cancelled first: closing the payment first would
  * open a window in which a concurrent successful checkout marks the order
@@ -485,6 +582,9 @@ async function handleCheckoutSessionCompleted(
   const metadataOrderId =
     typeof session.metadata?.order_id === "string" ? session.metadata.order_id : null;
 
+  const paymentIntentId =
+    typeof session.payment_intent === "string" ? session.payment_intent : null;
+
   if (
     (payment.chargeModel === "direct" && (!metadataTenantId || !metadataOrderId)) ||
     !tenantIdentityIsConsistent({
@@ -495,43 +595,29 @@ async function handleCheckoutSessionCompleted(
       metadataOrderId,
     })
   ) {
-    await flagPaymentForReview(admin, payment, "payment_webhook_tenant_mismatch_flagged", {
-      stripeEventId: event.id,
-      stripeCheckoutSessionId: session.id,
-    });
+    await flagPaymentForReview(
+      admin,
+      payment,
+      "payment_webhook_tenant_mismatch_flagged",
+      { stripeEventId: event.id, stripeCheckoutSessionId: session.id },
+      paymentIntentId,
+    );
     return;
   }
 
   if (order.status !== "awaiting_payment") {
-    // Issue #88: if the order was cancelled (e.g. by the awaiting-payment
-    // timeout sweep) and Stripe is now telling us the guest paid anyway --
-    // most likely a race between the sweep and a Stripe Checkout Session
-    // that hadn't yet expired -- this must NEVER be silently ignored: money
-    // was actually taken for an order that will never be fulfilled. Flag the
-    // payment for manual reconciliation/refund review, the same mechanism
-    // already used for amount/tenant mismatches above. `createCheckoutSessionForOrder`
-    // additionally sets Stripe's own `expires_at` to line up with the
-    // sweep's timeout so this race is rare in practice; this is the safety
-    // net for whatever remains (e.g. the up-to-5-minute gap between sweep
-    // runs). A full automatic-refund workflow for this edge case is a
-    // worthwhile follow-up ticket, not built here.
-    if (order.status === "cancelled" && session.payment_status === "paid") {
-      console.error(
-        "[payments-webhook] checkout.session.completed paid AFTER order already cancelled -- flagged for review",
-        order.id,
-      );
-      await flagPaymentForReview(admin, payment, "payment_after_order_cancelled_flagged", {
-        stripeEventId: event.id,
-        stripeCheckoutSessionId: session.id,
-        orderStatus: order.status,
+    // Issue #88/#246: money for a cancelled (or already otherwise paid) order
+    // is flagged for review. Anything else is a stale delivery: never re-derive
+    // order state from a delayed event.
+    if (session.payment_status === "paid") {
+      await flagConfirmedPaymentForSettledOrder(admin, {
+        order,
+        payment,
+        stripePaymentIntentId: paymentIntentId,
+        auditMetadata: { stripeEventId: event.id, stripeCheckoutSessionId: session.id },
       });
       return;
     }
-
-    // Stale/out-of-order delivery: the order already moved on (paid by an
-    // earlier delivery of this same event, or already cancelled/expired).
-    // Never re-derive state from a delayed event -- the state machine has
-    // already spoken.
     console.warn(
       "[payments-webhook] ignoring checkout.session.completed for order not in awaiting_payment",
       order.id,
@@ -556,14 +642,20 @@ async function handleCheckoutSessionCompleted(
     eventAmountCents !== payment.amountCents ||
     eventCurrency !== payment.currency
   ) {
-    await flagPaymentForReview(admin, payment, "payment_amount_mismatch_flagged", {
-      stripeEventId: event.id,
-      stripeCheckoutSessionId: session.id,
-      eventAmountCents,
-      eventCurrency,
-      orderTotalCents: order.totalCents,
-      orderCurrency: order.currency,
-    });
+    await flagPaymentForReview(
+      admin,
+      payment,
+      "payment_amount_mismatch_flagged",
+      {
+        stripeEventId: event.id,
+        stripeCheckoutSessionId: session.id,
+        eventAmountCents,
+        eventCurrency,
+        orderTotalCents: order.totalCents,
+        orderCurrency: order.currency,
+      },
+      paymentIntentId,
+    );
     return;
   }
 
@@ -571,8 +663,7 @@ async function handleCheckoutSessionCompleted(
     order,
     payment,
     stripeEventId: event.id,
-    stripePaymentIntentId:
-      typeof session.payment_intent === "string" ? session.payment_intent : null,
+    stripePaymentIntentId: paymentIntentId,
     // Stripe's hosted Checkout page always collects an email address from
     // the customer during payment -- there is no `customer_email` column on
     // `orders` to persist this (ticket #40's explicit "don't invent new
